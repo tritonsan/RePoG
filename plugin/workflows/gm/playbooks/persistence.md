@@ -169,6 +169,26 @@ waiting time. State each fact once, in its owner, and restate nothing:
 - A note's `## Now` takes one appended dated line, never a retyped section: the
   writer folds the oldest entries into `## History`. Use `replace_section` only
   when an entry stopped being true.
+- A card's live sections say what is true now: `## Core`, the Agency Card,
+  `Offscreen Trajectory`, `Represents`, `Default Posture`, `Earned Disposition
+  Changes`, `Public Face`, `Key Info, If Any`, `Dialogue Boundaries`, `Private
+  Motive`, `Leverage And Vulnerability`, `Relationship Behavior And
+  References`, `Last Meaningful Interaction`, and `GM Use`; for a place also
+  `Presence Logic`, `People Usually
+  Present`, `Baseline Routine`, `Ordinary NPC Activity`, `Disruption`,
+  `Current Changes`, and `Reaction Point`. When one of their facts changes (a
+  move, a new job or owner, a new tie, an ended routine), set it in that same
+  commit with `update_fields`, or `replace_section` for prose. The writer
+  copies each replaced live value into `## History` as `until rN (time): old
+  value`; never write that line yourself. The other sections are background
+  from the card's making (depth, appearance, voice).
+- `card_refresh: ["characters/x.md"]` declares that this commit rewrote that
+  card's live sections to the present; a card that is still true needs only
+  the listing. The writer stamps `Card refreshed: N`. The capsule (`Card:
+  behind the play`) and the full check (`card_refresh_due`) mark a card once
+  `play_profile.yaml` `runtime.card_refresh_after` (default 8) later durable
+  revisions wrote or named it. A scene place with no card gets one before it
+  gets rooms, residents, or neighbours; never borrow another place's card.
 - A table row takes `set_cells` with the columns that changed. A note or a row
   that is still true needs no edit, even when the scene touched it.
 
@@ -190,6 +210,9 @@ Markdown owners and notes (`heading` is the heading text, `#`s optional; add
 
 - `append` adds `text` at the end of a section, or of the file without a heading;
 - `replace_section` swaps a section's body; `remove_section` deletes it;
+- `update_fields` sets `- Field: value` lines in one section and adds the
+  fields it lacks: `{"op": "update_fields", "heading": "Core", "values":
+  {"Home": "the attic flat above the bakery"}}`;
 - `insert_section` adds `heading` (with its `#`s) at the end of the file or of
   `under`, and refuses one that already exists: never add a dated section;
 - `upsert_row` / `delete_row` find a table row by `key`, its first cell or
@@ -295,6 +318,10 @@ Warnings ask for follow-up, not a retry. Each is `{"rule", "path", "message"}`:
 - `now_overflow_folded`: a note's `## Now` held more than 800 characters or
   more than three dated entries, so the writer moved the oldest dated entries
   into `## History`. Nothing to do.
+- `card_history_kept`: the commit replaced live values of a card, and the
+  writer kept each old value in its `## History`. Nothing to do.
+- `card_history_trimmed`: a card's `## History` keeps its newest 16 entries;
+  the older ones stay in `session_log.md`. Nothing to do.
 - `death_projection`: a note's Core Status became `dead` or `missing` while
   rows naming it in `active_cast.md` or `relationship_map.md` stayed unchanged.
   Fix the listed rows in the next commit. Rows still stale at the next

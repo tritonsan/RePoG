@@ -260,7 +260,7 @@ right semantic changes, and no second semantic model call is added.
 Before applying anything, `commit-distill` runs the full check on the current
 files and gates on these rules: `cast_dead_listed`, `cast_present_missing`,
 `relationship_dead_active`, `location_unmapped`, `stacked_sections`,
-`now_overflow`, and `minor_romance_history`. A gated finding whose path the
+`now_overflow`, `minor_romance_history`, and `card_refresh_due`. A gated finding whose path the
 payload neither mutates nor lists in `deferred_reconcile` refuses the whole
 distill with `failure_category: "distill_unreconciled"` and a list of
 `{path, rule, message}`. Saying the records are already current does not
@@ -279,6 +279,19 @@ unreconciled. `minor_romance_history` can never be deferred: correct the
 note's dated history in this payload so that no romantic or sexual relationship
 begins before 18, and recheck the ages and durations it implies.
 
+`card_refresh_due` names a card whose live sections fell behind the play:
+`play_profile.yaml` `runtime.card_refresh_after` (default 8) durable revisions
+after its `Card refreshed` stamp wrote it or named its entity. Changing the
+file does not answer it. Read the card with what happened since (its `## Now`,
+its relationship rows and knowledge entries, the session log), rewrite every
+live section that no longer holds (`update_fields` for `- Field:` lines,
+`replace_section` for prose; persistence playbook 3D lists them), bring the
+entity's `relationship_map.md` and `active_cast.md` rows to the present with
+`set_cells` in the same payload, and list the path in `card_refresh`. The writer keeps each replaced value in `## History`.
+A card still true needs only the listing. A card of someone present or of the
+scene's place cannot be deferred, since play keeps changing it under the
+curator's hash check; any other may go to `deferred_reconcile`.
+
 ## Boundary Curator
 
 `play_profile.yaml.runtime.boundary_curator` (default `background`) decides who
@@ -286,8 +299,8 @@ folds the notes a distill lists as due. `commit-distill` writes them to
 `campaign/.repog-runtime/curation_due.json` and returns them as
 `curation_due`: the targets in `deferred_reconcile`, and the files its
 post-commit check flags as `cast_dead_listed`, `relationship_dead_active`,
-`now_overflow`, `records_language_mismatch`, `stacked_sections`, or
-`note_core_missing`. While that file exists, every capsule shows a
+`now_overflow`, `records_language_mismatch`, `stacked_sections`,
+`note_core_missing`, or `card_refresh_due`. While that file exists, every capsule shows a
 `[curation] due` line. The writer drops a target once a later
 `commit-distill` or `commit-curation` changes that path,
 and deletes the file when none remain. A `session_log_size` warning is answered
@@ -316,7 +329,8 @@ proposal stays staged, and the next prompt retries it.
 
 A fold keeps one current `## Now`, a short `## Details` list for still-true
 facts that do not fit it, and a short `## History` line list; a `## Core` holds
-only stated facts. Folded text is written in the records language. Curation
+only stated facts. A `card_refresh_due` target is rewritten to the present in
+its live sections; applying it stamps `Card refreshed`. Folded text is written in the records language. Curation
 creates no truth, revision, or marker; a fact it would need is a durable
 commit.
 

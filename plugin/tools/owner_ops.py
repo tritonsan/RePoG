@@ -22,7 +22,17 @@ from typing import Any
 
 YAML_OPS = frozenset({"set", "list_add", "list_remove", "list_set"})
 MARKDOWN_OPS = frozenset(
-    {"append", "replace_section", "remove_section", "insert_section", "upsert_row", "set_cells", "delete_row", "replace"}
+    {
+        "append",
+        "replace_section",
+        "remove_section",
+        "insert_section",
+        "update_fields",
+        "upsert_row",
+        "set_cells",
+        "delete_row",
+        "replace",
+    }
 )
 MAX_OPS = 64
 MAX_OP_TEXT = 60_000
@@ -513,6 +523,42 @@ def _remove_section(lines: list[str], op: dict[str, Any], label: str) -> None:
     del lines[index:end]
 
 
+def _update_fields(lines: list[str], op: dict[str, Any], label: str, newline: str) -> None:
+    """Set `- Field: value` lines in one section, adding the fields it lacks at its end.
+
+    On an entity note the writer keeps each replaced live value in `## History`,
+    so a changed role, home, or routine is set in place, never stacked.
+    """
+
+    values = op.get("values")
+    if not isinstance(values, dict) or not values:
+        raise OwnerOpError("input_invalid", f"{label}.values must be a non-empty object of field -> one-line value")
+    wanted: dict[str, str] = {}
+    for field, value in values.items():
+        name = _text(field, f"{label}.values key", one_line=True).strip()
+        if not name or ":" in name:
+            raise OwnerOpError("input_invalid", f"{label}.values key '{name}' must be a field label without ':'")
+        wanted[name] = _text(value, f"{label}.values[{name}]", allow_empty=True, one_line=True).strip()
+    index, end, _ = _find_section(lines, op.get("heading"), op.get("under"), label)
+    hidden = _comment_mask(lines)
+    for row in range(index + 1, end):
+        if hidden[row]:
+            continue
+        for field in list(wanted):
+            match = re.match(rf"^(\s*[-*+]\s+){re.escape(field)}[ \t]*:", lines[row])
+            if match:
+                ending = lines[row][len(lines[row].rstrip("\r\n")) :] or newline
+                lines[row] = f"{match.group(1)}{field}: {wanted.pop(field)}".rstrip() + ending
+                break
+    if wanted:
+        insert_at = _last_content(lines, index + 1, end)
+        added = [f"- {field}: {value}".rstrip() + newline for field, value in wanted.items()]
+        if insert_at == index + 1:
+            added = [newline] + added
+        _ensure_line_break(lines, insert_at, newline)
+        lines[insert_at:insert_at] = added
+
+
 def _insert_section(lines: list[str], op: dict[str, Any], label: str, newline: str) -> None:
     level, title = _parse_heading_address(op.get("heading"), f"{label}.heading")
     if level is None:
@@ -677,6 +723,8 @@ def apply_markdown_ops(text: str, ops: list[dict[str, Any]], *, label: str) -> s
             _remove_section(lines, op, op_label)
         elif kind == "insert_section":
             _insert_section(lines, op, op_label, newline)
+        elif kind == "update_fields":
+            _update_fields(lines, op, op_label, newline)
         elif kind in {"upsert_row", "set_cells", "delete_row"}:
             _table_op(lines, op, op_label, newline)
         elif kind == "replace":

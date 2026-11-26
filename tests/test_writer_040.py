@@ -486,7 +486,10 @@ def test_an_existing_history_receives_the_folded_entries(campaign: Path) -> None
     rpg_state.commit_durable(campaign, _note_turn(entries))
     note = _read(campaign, "characters/ilse.md")
     assert note.count("## History") == 1
-    assert "- Day 0: was born.\n- Day 5: event 5.\n- Day 6: event 6.\n\n## Agency Card" in note
+    history = note.split("## History", 1)[1].split("## Agency Card", 1)[0]
+    # The replaced Now lines are kept as superseded values, then the fold adds the overflow.
+    assert history.index("- Day 0: was born.") < history.index("Now: Day 1: arrived at the dock.")
+    assert history.rstrip().endswith("- Day 5: event 5.\n- Day 6: event 6.")
 
 
 def test_undated_text_over_budget_warns_without_moving_anything(campaign: Path) -> None:
@@ -494,7 +497,10 @@ def test_undated_text_over_budget_warns_without_moving_anything(campaign: Path) 
     long_text = "She watches the harbour. " * 40
     result = rpg_state.commit_durable(campaign, _note_turn(long_text))
     assert "now_overflow" in _rules(result) and "now_overflow_folded" not in _rules(result)
-    assert "## History" not in _read(campaign, "characters/ilse.md")
+    # Nothing of the new text moves; only the replaced lines are kept as superseded values.
+    history = _read(campaign, "characters/ilse.md").split("## History", 1)[1].split("## Agency Card", 1)[0]
+    assert "She watches the harbour" not in history
+    assert all(line.startswith("- until r1") for line in history.splitlines() if line.startswith("- "))
 
 
 def test_appending_to_now_is_the_cheap_way_to_add_an_entry(campaign: Path) -> None:

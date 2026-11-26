@@ -28,6 +28,7 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
+import card_refresh
 import curation
 import file_transaction
 import lang_pack
@@ -81,9 +82,15 @@ DISTILL_GATE_RULES = frozenset(
         "stacked_sections",
         "now_overflow",
         "minor_romance_history",
+        "card_refresh_due",
     }
 )
 UNDEFERRABLE_GATE_RULES = frozenset({"minor_romance_history"})
+# A card that fell behind the play is reconciled only by a declared refresh
+# (`card_refresh`), never by an unrelated edit of the same note; the cards of
+# the people present and of the scene's place cannot go to the curator, since
+# play keeps changing them under its hash check.
+REFRESH_GATE_RULE = "card_refresh_due"
 # Full-check warnings after a distill that put their file on the curator's list.
 CURATION_DUE_RULES = frozenset(
     {
@@ -94,6 +101,7 @@ CURATION_DUE_RULES = frozenset(
         "records_language_mismatch",
         "stacked_sections",
         "note_core_missing",
+        "card_refresh_due",
     }
 )
 # A cited roll whose band names one of these left a mark the records must carry.
@@ -115,8 +123,9 @@ BOUNDARIES = {"ordinary", "scene_checkpoint", "full_distill"}
 # deliberately limited to bookkeeping: it never inspects narration, judges
 # semantic quality, or adds a separate validation pass.
 KIND_AUTHORITY_TOKENS: tuple[tuple[frozenset[str], str], ...] = (
-    (frozenset({"knowledge", "disclosure", "secrecy", "epistemic"}), "knowledge_boundaries.md"),
-    (frozenset({"clue", "secret"}), "secrets_and_clues.md"),
+    # A found clue or a told secret is knowledge; secrets_and_clues.md is GM prep
+    # and only ever a cold target, so it cannot be an immediate owner.
+    (frozenset({"knowledge", "disclosure", "secrecy", "epistemic", "clue", "secret"}), "knowledge_boundaries.md"),
     (frozenset({"relationship", "bond"}), "relationship_map.md"),
     (frozenset({"presence", "whereabouts"}), "active_cast.md"),
     (frozenset({"route", "adjacency"}), "location_graph.md"),
@@ -819,10 +828,11 @@ def _known_names(root: Path, *, exclude: str, own_title: str) -> list[str]:
 
     names = _entity_titles(root, exclude=exclude)
     ledger = repog_runtime.read_text(root / "creation_ledger.md")
-    names.extend(match.group(1).strip() for match in re.finditer(r"(?m)^-\s+([^|\n]+?)\s*\|", ledger))
+    # Ledger lines are written as "- `Name | type | ...`"; the backtick is not part of the name.
+    names.extend(match.group(1).strip() for match in re.finditer(r"(?m)^-\s+`?([^|`\n]+?)\s*\|", ledger))
     names.extend(_table_names(repog_runtime.read_text(root / "active_cast.md"), (0,)))
     names.extend(_table_names(repog_runtime.read_text(root / "relationship_map.md"), (0, 2)))
-    header_words = {"npc", "from", "to", "name", "example npc", "-", "—"}
+    header_words = {"npc", "from", "to", "name", "example npc", "example name", "-", "—"}
     seen: set[str] = set()
     unique: list[str] = []
     for name in names:
@@ -873,6 +883,10 @@ def _note_findings(root: Path, relative: str, text: str) -> list[dict[str, str]]
         folder = Path(temporary) / "characters"
         folder.mkdir()
         (folder / PurePosixPath(relative).name).write_bytes(text.encode("utf-8"))
+        # The campaign's declared stat axes live in rules.md; without it the scratch
+        # check expects the default eight and warns on every note of a smaller set.
+        if (root / "rules.md").is_file():
+            (Path(temporary) / "rules.md").write_bytes((root / "rules.md").read_bytes())
         checker._check_character_notes(
             Path(temporary),
             level_band,
@@ -1378,29 +1392,100 @@ def _fold_now(relative: str, text: str) -> tuple[str, list[dict[str, str]]]:
     return folded, warnings
 
 
+def _fiction_when(root: Path, candidates: dict[str, bytes]) -> str:
+    """The in-fiction time this commit leaves, for the `until` lines of card history."""
+
+    raw = candidates.get("current_state.yaml")
+    text = raw.decode("utf-8") if raw is not None else repog_runtime.read_text(root / "current_state.yaml")
+    return repog_runtime._nested_scalar(text, "fictional_time", "phase")
+
+
+def _parse_card_refresh(
+    root: Path, value: Any, candidates: dict[str, bytes], *, distill: bool = False
+) -> set[str]:
+    """The cards this commit declares current: their live sections were rewritten to the present."""
+
+    if value is None:
+        return set()
+    if not isinstance(value, list) or len(value) > MAX_MUTATIONS:
+        raise RPGStateError("input_invalid", f"card_refresh must be an array of at most {MAX_MUTATIONS} note paths")
+    found: set[str] = set()
+    for index, raw in enumerate(value):
+        label = f"card_refresh[{index}]"
+        relative, path = (_distill_path if distill else _owner_path)(root, raw, label)
+        if card_refresh.entity_folder(relative) is None:
+            raise RPGStateError("input_invalid", f"{label} {relative} is not a character, place, or faction note")
+        if relative not in candidates and not path.is_file():
+            raise RPGStateError("input_invalid", f"{label} {relative} does not exist")
+        if relative in found:
+            raise RPGStateError("input_invalid", f"{label} repeats {relative}")
+        found.add(relative)
+    return found
+
+
 def _finish_candidates(
     candidates: dict[str, bytes],
     mutation_paths: set[str],
     *,
     stamp_revision: int,
+    root: Path | None = None,
+    refreshed: set[str] | frozenset[str] = frozenset(),
 ) -> list[dict[str, str]]:
     """Fold and stamp mutated Markdown owners and collect advisory curation warnings.
 
-    An entity note's `## Now` that outgrew its budget gives its oldest dated
-    entries to `## History`. A mutated owner that carries one `As of revision:
-    N` line now reflects this revision, so the writer sets the stamp instead of
-    the GM. Warnings never block a commit; they tell the GM which owner needs
-    curating before it reaches the hard size cap or keeps contradicting itself.
+    A card (character, place, or faction note) keeps every live value this
+    commit replaced in `## History` as an `until rN` line, so an old role,
+    home, or routine is never lost and never passes for the present. Its
+    `## Now` that outgrew its budget gives its oldest dated entries to
+    `## History`, which keeps its newest entries only. A card listed in
+    `refreshed`, or created here, gets `Card refreshed: N`. A mutated owner
+    that carries one `As of revision: N` line now reflects this revision, so
+    the writer sets the stamp instead of the GM. Warnings never block a
+    commit; they tell the GM which owner needs curating before it reaches the
+    hard size cap or keeps contradicting itself.
     """
 
     warnings: list[dict[str, str]] = []
-    for relative in sorted(mutation_paths):
-        if not relative.endswith(".md") or relative not in candidates:
+    when = _fiction_when(root, candidates) if root is not None else ""
+    for relative in sorted(set(mutation_paths) | set(refreshed)):
+        if not relative.endswith(".md"):
             continue
+        if relative not in candidates:
+            if relative not in refreshed or root is None or not (root / relative).is_file():
+                continue
+            candidates[relative] = (root / relative).read_bytes()
         text = candidates[relative].decode("utf-8")
+        folder = card_refresh.entity_folder(relative)
+        on_disk = root / relative if root is not None else None
+        original = on_disk.read_bytes().decode("utf-8") if on_disk is not None and on_disk.is_file() else None
+        if folder is not None and original is not None and original != text:
+            text, kept = card_refresh.supersede(original, text, folder, revision=stamp_revision, when=when)
+            if kept:
+                warnings.append(
+                    {
+                        "rule": "card_history_kept",
+                        "path": relative,
+                        "message": f"{relative}: kept {kept} replaced live value(s) in ## History",
+                    }
+                )
         if PurePosixPath(relative).parts[0] in ENTITY_OWNER_DIRS:
             text, fold_warnings = _fold_now(relative, text)
             warnings.extend(fold_warnings)
+        if folder is not None:
+            text, dropped = card_refresh.trim_history(text)
+            if dropped:
+                warnings.append(
+                    {
+                        "rule": "card_history_trimmed",
+                        "path": relative,
+                        "message": (
+                            f"{relative}: ## History kept its newest {card_refresh.HISTORY_MAX_ENTRIES} entries; "
+                            f"{dropped} older one(s) remain in session_log.md"
+                        ),
+                    }
+                )
+            if relative in refreshed or (root is not None and original is None):
+                text = card_refresh.stamp_refresh(text, stamp_revision)
         text = owner_ops.stamp_revision(text, stamp_revision)
         candidates[relative] = text.encode("utf-8")
         if len(text) > SIZE_WARNING_TEXT:
@@ -1865,6 +1950,7 @@ DURABLE_PAYLOAD_FIELDS = {
     "checkpoint",
     "mechanic_operations",
     "void_rolls",
+    "card_refresh",
 }
 CHECKPOINT_PAYLOAD_FIELDS = {"operation_id", "expected_continuity_revision", "mutations", "checkpoint"}
 
@@ -2303,7 +2389,10 @@ def commit_durable(
             resulting_continuity_revision=new_revision,
         )
         candidates = dict(parsed["mutations"])
-        warnings = _finish_candidates(candidates, parsed["mutation_paths"], stamp_revision=new_revision)
+        refreshed = _parse_card_refresh(root, payload.get("card_refresh"), candidates)
+        warnings = _finish_candidates(
+            candidates, parsed["mutation_paths"], stamp_revision=new_revision, root=root, refreshed=refreshed
+        )
         warnings.extend(roll_warnings)
         warnings.extend(parsed["notes"])
         warnings.extend(_death_projection(root, candidates, parsed["mutation_paths"]))
@@ -2513,6 +2602,7 @@ DISTILL_PAYLOAD_FIELDS = {
     "mutations",
     "rotate_log",
     "deferred_reconcile",
+    "card_refresh",
 }
 
 
@@ -2637,13 +2727,15 @@ def _distill_editable(root: Path, relative: str) -> bool:
 
 
 def _distill_gate(
-    root: Path, mutation_paths: set[str], deferred: dict[str, str]
+    root: Path, mutation_paths: set[str], deferred: dict[str, str], refreshed: set[str] | frozenset[str] = frozenset()
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     """Gated full-check findings this distill leaves unreconciled, and gate warnings.
 
     A finding is reconciled when the distill changes its file or defers that
-    file to the curator. A finding on a file no distill can edit is left to
-    the full check, so the gate can never block every way forward.
+    file to the curator. A card that fell behind the play is reconciled only
+    when this distill lists it in `card_refresh`, or defers it while it is not
+    in the scene. A finding on a file no distill can edit is left to the full
+    check, so the gate can never block every way forward.
     """
 
     try:
@@ -2651,11 +2743,26 @@ def _distill_gate(
     except Exception as exc:  # a broken check must not make the distill impossible
         return [], [{"rule": "distill_gate_unavailable", "path": "", "message": f"{type(exc).__name__}: {exc}"}]
     unreconciled: list[dict[str, str]] = []
+    hot: set[str] | None = None
     for item in check.get("findings", []):
         if item.get("rule") not in DISTILL_GATE_RULES or item.get("severity") not in {"error", "warning"}:
             continue
         relative = _finding_path(root, item.get("path"))
-        if not _distill_editable(root, relative) or relative in mutation_paths:
+        if not _distill_editable(root, relative):
+            continue
+        if item["rule"] == REFRESH_GATE_RULE:
+            if relative in refreshed:
+                continue
+            if hot is None:
+                hot = card_refresh.hot_paths(root)
+            if relative in deferred and relative not in hot:
+                continue
+            message = str(item.get("message", ""))
+            if relative in hot:
+                message += " It is in the scene now, so refresh it in this distill; a curator cannot."
+            unreconciled.append({"path": relative, "rule": REFRESH_GATE_RULE, "message": message})
+            continue
+        if relative in mutation_paths:
             continue
         if relative in deferred and item["rule"] not in UNDEFERRABLE_GATE_RULES:
             continue
@@ -2672,6 +2779,12 @@ def _gate_error(unreconciled: list[dict[str, str]]) -> RPGStateError:
     undeferrable = sorted({item["rule"] for item in unreconciled} & UNDEFERRABLE_GATE_RULES)
     if undeferrable:
         reason += f"; {', '.join(undeferrable)} cannot be deferred"
+    if any(item["rule"] == REFRESH_GATE_RULE for item in unreconciled):
+        reason += (
+            f"; a {REFRESH_GATE_RULE} card is reconciled by rewriting its live sections to the present "
+            "(update_fields, replace_section) and listing its path in card_refresh, a card still true needs "
+            "only the listing, and a card in the scene cannot be deferred"
+        )
     return RPGStateError("distill_unreconciled", reason, extra={"unreconciled": unreconciled})
 
 
@@ -2853,10 +2966,14 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
             distill=True,
             notes=notes,
         )
-        unreconciled_findings, warnings = _distill_gate(root, mutation_paths, deferred)
+        refreshed = _parse_card_refresh(root, payload.get("card_refresh"), candidates, distill=True)
+        unreconciled_findings, warnings = _distill_gate(root, mutation_paths, deferred, refreshed)
         if unreconciled_findings:
             raise _gate_error(unreconciled_findings)
-        warnings.extend(_finish_candidates(candidates, mutation_paths, stamp_revision=revision))
+        warnings.extend(
+            _finish_candidates(candidates, mutation_paths, stamp_revision=revision, root=root, refreshed=refreshed)
+        )
+        mutation_paths = mutation_paths | refreshed
         warnings.extend(notes)
 
         state = _replace_nested_scalar(state_text, "persistence", "last_distilled_revision", revision)
@@ -3094,7 +3211,11 @@ def commit_curation(
                         placeholders=owner_ops.PlaceholderContext(meta["revision"]),
                         distill=True,
                     )
-                    file_warnings = _finish_candidates(candidates, paths, stamp_revision=meta["revision"])
+                    # A card the curator rewrote because it fell behind the play is current again.
+                    behind = {item["path"] for item in card_refresh.due_cards(root)}
+                    file_warnings = _finish_candidates(
+                        candidates, paths, stamp_revision=meta["revision"], root=root, refreshed=paths & behind
+                    )
                     files_curated = sorted(paths)
                     updated_log = _append_block(
                         log_text,

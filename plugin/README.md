@@ -73,7 +73,8 @@ can reveal material the Game Master keeps hidden.
     outcome in `campaign/.repog-runtime/curation/last_result.json`), then
     adds a hidden scene capsule to Claude's context, matching names in your
     prompt against campaign notes: the scene, the cast in it and what each
-    present character does not know, secret holders by id, your standing
+    present character does not know, which cards fell behind the play, the
+    scene place's card (or that it has none), secret holders by id, your standing
     directives, language guidance, open dice rolls, the campaign's revision and
     state keys, the last reply's presentation findings and the habits that
     keep returning, notes due for tidying, a note when the last turn saved
@@ -156,6 +157,12 @@ turn saves first and replies last.
 - `boundary_curator`: `background` (default), `inline`, or `off`: a background
   agent, the Game Master itself, or no one tidies the notes a full distill
   flags.
+- `card_refresh_after`: a number, default `8`; `0` turns it off. A character,
+  place, or faction card whose live sections (role, home, routine, how someone
+  stands toward your character, who runs a place) have not been brought up to
+  date while this many saved turns wrote or named it is marked as behind the
+  play, and the next full distill brings it up to date. Every value a save
+  replaces stays in the card's `## History` with the turn it held until.
 
 ## Adults Only, Content, And Safety
 

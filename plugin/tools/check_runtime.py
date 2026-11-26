@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable
 
+import card_refresh
 import lang_pack
 import odds
 from repog_runtime import RUNTIME_ALLOWED, RUNTIME_DIR, block_scalars, read_jsonl, read_text, runtime_settings
@@ -103,6 +104,16 @@ def check_profile(profile_text: str, path: Path, add: Add) -> None:
         )
     runtime = block_scalars(profile_text, "runtime")
     for key, value in runtime.items():
+        if key == "card_refresh_after":
+            if not value.isdigit() or int(value) > card_refresh.MAX_REFRESH_AFTER:
+                add(
+                    "error",
+                    "runtime_setting_invalid",
+                    f"runtime.card_refresh_after is '{value}'; use a whole number from 0 (off) to "
+                    f"{card_refresh.MAX_REFRESH_AFTER}.",
+                    path,
+                )
+            continue
         allowed = RUNTIME_ALLOWED.get(key)
         if allowed is None:
             add("warning", "runtime_setting_unknown", f"runtime.{key} is not a known setting; it is ignored.", path)
@@ -284,4 +295,35 @@ def check_notes(campaign: Path, present_npcs: list[str], add: Add) -> None:
             "Add them at the next distill or let the curator fold them in.",
             folder,
             [note for _, note in missing],
+        )
+
+
+def check_cards(campaign: Path, add: Add) -> None:
+    """Cards whose live sections fell behind the play (`card_refresh_due`).
+
+    The count is structural: durable receipts after the card's `Card refreshed`
+    stamp that wrote the card or named its entity. It never reads what the
+    card says, so a card still true needs only to be listed in card_refresh.
+    """
+
+    try:
+        due = card_refresh.due_cards(campaign)
+    except Exception:  # an unreadable log or note must not break the full check
+        return
+    for item in due:
+        folder = item["path"].split("/", 1)[0]
+        stamp = (
+            f"was last refreshed at revision {item['refreshed']}"
+            if item["refreshed"]
+            else "has never been refreshed"
+        )
+        count = f"{item['count']}{'+' if item['partial'] else ''}"
+        add(
+            "warning",
+            "card_refresh_due",
+            f"{item['title']} ({item['path']}) {stamp}; {count} later durable revisions wrote or named it. "
+            f"Rewrite its live sections ({card_refresh.live_titles(folder)}) and its relationship_map.md and "
+            "active_cast.md rows to the present, and list it in card_refresh; the writer keeps replaced "
+            "values in ## History.",
+            campaign / item["path"],
         )

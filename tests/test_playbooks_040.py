@@ -399,6 +399,7 @@ def test_distill_gate_rules_match_the_spec_and_the_writer() -> None:
         "stacked_sections",
         "now_overflow",
         "minor_romance_history",
+        "card_refresh_due",
     }
     gate = _flat(_section(_text(DISTILL), "Distill Gate"))
     assert '"distill_unreconciled"' in gate and "`deferred_reconcile`" in gate
