@@ -62,7 +62,10 @@ MAX_EVERY = 1000
 ISSUE_TTL_SECONDS = 20 * 60
 MAX_FINDINGS = 12
 CLOSE_PER_DISTILL = 4  # a full distill closes at least this many open findings (or all, when fewer)
-RESOLUTIONS = ("fixed", "not_a_conflict")
+# fixed: a record was changed to the canon (in this distill, or by any commit since the audit wrote the
+# finding, such as a checkpoint for current_state.yaml); ruled: the owner already says the canon and only a
+# past telling (a receipt or a reply) differs, so the ruling itself is the fix; not_a_conflict: both hold.
+RESOLUTIONS = ("fixed", "ruled", "not_a_conflict")
 AUDIT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 PRECEDENCE = (
     "1. A recorded deliberate change wins when it is about that very fact: a correction or Player ruling in a "
@@ -133,6 +136,7 @@ def open_findings(campaign: Path) -> list[dict[str, Any]]:
                 "issue": str(item.get("issue", "")).strip(),
                 "canonical": str(item.get("canonical", "")).strip(),
                 "fix": str(item.get("fix", "")).strip(),
+                "staged_at": audit["mtime"],
             })
     return found
 
@@ -203,7 +207,23 @@ def issue_packet(campaign: Path) -> dict[str, Any]:
     return packet
 
 
-def parse_resolutions(value: Any, open_ids: dict[str, dict[str, Any]], mutated: set[str]) -> tuple[list[dict[str, str]], str]:
+def _changed_since(root: Path | None, finding: dict[str, Any]) -> bool:
+    """True when a commit after the audit already changed one of the finding's files."""
+
+    if root is None:
+        return False
+    for relative in finding["paths"]:
+        try:
+            if (root / relative).stat().st_mtime > float(finding.get("staged_at", 0)):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def parse_resolutions(
+    value: Any, open_ids: dict[str, dict[str, Any]], mutated: set[str], root: Path | None = None
+) -> tuple[list[dict[str, str]], str]:
     """The distill's `continuity` entries, checked: (closures, problem or "")."""
 
     if value is None:
@@ -224,8 +244,16 @@ def parse_resolutions(value: Any, open_ids: dict[str, dict[str, Any]], mutated: 
         reason = " ".join(str(item.get("reason", "")).split())
         if not reason or len(reason) > 400:
             return [], f"{label}.reason must be one line of at most 400 characters"
-        if resolution == "fixed" and finding["paths"] and not set(finding["paths"]) & mutated:
-            return [], f"{label} says fixed but this distill changes none of {', '.join(finding['paths'])}"
+        if (
+            resolution == "fixed"
+            and finding["paths"]
+            and not set(finding["paths"]) & mutated
+            and not _changed_since(root, finding)
+        ):
+            return [], (
+                f"{label} says fixed but neither this distill nor any commit since the audit changed "
+                f"{', '.join(finding['paths'])}; use ruled when the owner already holds the canon"
+            )
         closures.append({"id": finding["id"], "resolution": resolution, "reason": reason})
     return closures, ""
 

@@ -379,6 +379,26 @@ def check_places(campaign: Path, add: Add) -> None:
         )
 
 
+def check_frame(campaign: Path, add: Add) -> None:
+    """current_state.yaml's scene frame left behind the play (`scene_frame_stale`)."""
+
+    try:
+        stale = card_refresh.frame_stale(campaign)
+    except Exception:
+        return
+    if stale is None:
+        return
+    since = f"revision {stale['since']}" if stale["since"] else "before this plugin version kept track"
+    add(
+        "warning",
+        "scene_frame_stale",
+        f"current_state.yaml's scene frame (current_scene.title and summary, scene_frame.ongoing_process, "
+        f"last_causal_beat, pending_consequences) was last set {since}, {stale['behind']} revisions ago. Bring "
+        "it to the present at the next scene checkpoint (commit-checkpoint or a scene_checkpoint commit).",
+        campaign / "current_state.yaml",
+    )
+
+
 def check_tiers(campaign: Path, add: Add) -> None:
     """Cards the next full distill raises to a higher tier (`tier_promotion_pending`, info)."""
 

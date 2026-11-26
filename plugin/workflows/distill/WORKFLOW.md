@@ -366,9 +366,13 @@ only its canon.
 
 A full distill closes at least four open findings, or all of them when fewer
 are open, with `"continuity": [{"id": "...", "resolution": "fixed", "reason":
-"..."}]`. `fixed` needs a change to one of the finding's files in that same
-distill; `not_a_conflict` needs a reason. The writer records each ruling in
-`session_log.md` under `Continuity Rulings At Revision N`.
+"..."}]`. `fixed` needs a change to one of the finding's files, in that
+distill or in any commit since the audit (a checkpoint fixes
+`current_state.yaml`, which a distill cannot edit); `ruled` closes a finding
+whose owner already holds the canon while only a past telling, a receipt or a
+reply, differs; `not_a_conflict` says both statements hold. Each needs a reason.
+The writer records each ruling in `session_log.md` under `Continuity Rulings
+At Revision N`, so a later GM reads the canon there too.
 
 Precedence, for the auditor and for you, whenever two records disagree:
 

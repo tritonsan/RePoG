@@ -1397,6 +1397,19 @@ def _fold_now(relative: str, text: str) -> tuple[str, list[dict[str, str]]]:
     return folded, warnings
 
 
+def _stamp_frame(root: Path, state_text: str, candidates: dict[str, bytes], revision: int) -> None:
+    """Note the revision a commit set the scene-frame fields, so a frame left behind can be told apart."""
+
+    raw = candidates.get("current_state.yaml")
+    if raw is None:
+        return
+    try:
+        if card_refresh.frame_changed(state_text, raw.decode("utf-8")):
+            card_refresh.record_frame(root, revision)
+    except OSError:  # the stamp is advisory; the commit stands
+        pass
+
+
 def _fiction_when(root: Path, candidates: dict[str, bytes]) -> str:
     """The in-fiction time this commit leaves, for the `until` lines of card history."""
 
@@ -2465,6 +2478,7 @@ def commit_durable(
             candidates=candidates,
             prevalidated=frozenset({"threads.md"}) if act_texts is not None else frozenset(),
         )
+        _stamp_frame(root, state_text, candidates, new_revision)
 
         if consumed_rolls:
             try:
@@ -2572,6 +2586,7 @@ def commit_checkpoint(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]
             payload_hash=payload_hash,
             candidates=candidates,
         )
+        _stamp_frame(root, state_text, candidates, meta["revision"])
         required, reason = _distill_requirement(
             meta["cold_distill_policy"],
             meta["durable_turns_since_distill"],
@@ -3094,7 +3109,7 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
         unreconciled_findings.extend(_content_gate(root, candidates))
         open_findings = {item["id"]: item for item in continuity.open_findings(root)}
         closures, problem = continuity.parse_resolutions(
-            payload.get("continuity"), open_findings, mutation_paths | refreshed
+            payload.get("continuity"), open_findings, mutation_paths | refreshed, root
         )
         if problem:
             raise RPGStateError("input_invalid", problem)

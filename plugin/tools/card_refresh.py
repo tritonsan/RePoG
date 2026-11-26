@@ -32,7 +32,7 @@ from typing import Any, Iterable
 
 import lang_pack
 import owner_ops
-from repog_runtime import block_scalars, read_text, state_summary
+from repog_runtime import RUNTIME_DIR, block_scalars, read_json, read_text, state_summary, write_json_atomic
 
 
 ENTITY_DIRS = ("characters", "places", "factions")
@@ -775,3 +775,50 @@ def place_conflicts(campaign: Path, texts: dict[str, str] | None = None) -> list
                                    (second.title, second.path, region.get(second.path, ""))],
                     })
     return found
+
+
+# ---------------------------------------------------------------------------
+# The scene frame in current_state.yaml
+# ---------------------------------------------------------------------------
+
+# The fields that describe the scene as a whole. While a scene holds, a commit
+# moves only `resume_anchor`; these wait for a scene change or a checkpoint.
+# When no commit sets them for long, they describe a scene that ended long ago.
+FRAME_KEYS = (
+    "current_scene.title",
+    "current_scene.summary",
+    "scene_frame.ongoing_process",
+    "scene_frame.last_causal_beat",
+    "scene_frame.pending_consequences",
+)
+FRAME_FILE = "frame_stamp.json"
+FRAME_STALE_FACTOR = 3  # times runtime.card_refresh_after
+
+
+def frame_changed(old_state: str, new_state: str) -> bool:
+    """True when a commit set any scene-frame field to something new."""
+
+    return any(owner_ops.key_block(old_state, key) != owner_ops.key_block(new_state, key) for key in FRAME_KEYS)
+
+
+def record_frame(campaign: Path, revision: int) -> None:
+    write_json_atomic(Path(campaign) / RUNTIME_DIR / FRAME_FILE, {"revision": int(revision)})
+
+
+def frame_revision(campaign: Path) -> int | None:
+    data = read_json(Path(campaign) / RUNTIME_DIR / FRAME_FILE, None)
+    value = data.get("revision") if isinstance(data, dict) else None
+    return value if isinstance(value, int) else None
+
+
+def frame_stale(campaign: Path) -> dict[str, Any] | None:
+    """{"since", "behind"} when the scene-frame fields were last set long ago (or never since 0.6.1), else None."""
+
+    campaign = Path(campaign)
+    threshold = refresh_after(campaign) * FRAME_STALE_FACTOR
+    current = state_summary(campaign).get("revision") or 0
+    if threshold <= 0 or current <= 0:
+        return None
+    since = frame_revision(campaign)
+    behind = current - (since or 0)
+    return {"since": since, "behind": behind} if behind >= threshold else None

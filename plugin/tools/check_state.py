@@ -4987,6 +4987,7 @@ def _check_campaign(
         runtime_checks.check_rows(campaign_path, add)
         runtime_checks.check_places(campaign_path, add)
         runtime_checks.check_tiers(campaign_path, add)
+        runtime_checks.check_frame(campaign_path, add)
         findings.extend(
             _content_checks().check_campaign_content(
                 campaign_path,

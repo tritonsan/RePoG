@@ -1759,6 +1759,10 @@ def _due_lines(campaign: Path, settings: dict[str, Any]) -> list[str]:
     return [_due_line(group, action) for group, action in groups if group]
 
 
+FRAME_BEHIND = (
+    "[state] scene frame behind the play (last set {since}): at the next scene checkpoint set current_scene.title "
+    "and summary, scene_frame.ongoing_process, last_causal_beat and pending_consequences to the present"
+)
 CONTINUITY_DUE = (
     "[continuity] audit due (r{revision}, last audit r{last}): run sh \"{launcher}\" continuity packet campaign "
     "and launch repog:repog-continuity-auditor in the background with its JSON as the prompt; do not wait"
@@ -1766,7 +1770,7 @@ CONTINUITY_DUE = (
 CONTINUITY_RUNNING = "[continuity] audit {audit} running; do not relaunch"
 CONTINUITY_OPEN = (
     "[continuity] {count} open; the next full distill closes at least {need} (\"continuity\": "
-    "[{{\"id\",\"resolution\":\"fixed\"|\"not_a_conflict\",\"reason\"}}]); until then tell only the canon:"
+    "[{{\"id\",\"resolution\":\"fixed\"|\"ruled\"|\"not_a_conflict\",\"reason\"}}]); until then tell only the canon:"
 )
 CONTINUITY_ITEMS = 4
 
@@ -1799,7 +1803,14 @@ def _state_lines(campaign: Path, summary: dict[str, Any]) -> list[str]:
     revision = summary.get("revision")
     keys = list(dict.fromkeys(TOP_KEY_RE.findall(_read_md(campaign / "current_state.yaml"))))
     line = f"[state] rev {'?' if revision is None else revision}"
-    return [_clip(f"{line} · keys: {', '.join(keys)}" if keys else line, STATE_CHARS)]
+    lines = [_clip(f"{line} · keys: {', '.join(keys)}" if keys else line, STATE_CHARS)]
+    try:
+        stale = card_refresh.frame_stale(campaign)
+    except Exception:
+        stale = None
+    if stale is not None:
+        lines.append(FRAME_BEHIND.format(since=f"r{stale['since']}" if stale["since"] else "long ago"))
+    return lines
 
 
 def _mechanics_lines(campaign: Path) -> list[str]:

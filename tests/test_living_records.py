@@ -237,7 +237,7 @@ def test_a_distill_closes_open_findings_and_records_the_ruling(campaign: Path, m
     closure = [{"id": "audit-r40-1:C1", "resolution": "fixed", "reason": "Depth now holds the bakery death."}]
     with pytest.raises(rpg_state.RPGStateError) as error:
         rpg_state.commit_distill(campaign, _distill(continuity=closure))
-    assert "changes none of" in str(error.value)
+    assert "neither this distill nor any commit since the audit changed characters/ilse.md" in str(error.value)
     fix = [{"op": "append", "heading": "Now", "text": "- Her father died of a heart attack in the bakery."}]
     result = rpg_state.commit_distill(
         campaign, _distill(mutations=[{"path": "characters/ilse.md", "ops": fix}], continuity=closure)
@@ -274,3 +274,40 @@ def test_the_auditor_may_write_only_its_findings_file(campaign: Path, capsys: py
         })
         output = capsys.readouterr().out
         assert ('"deny"' in output) is denied, path
+
+
+def test_a_finding_fixed_by_an_earlier_commit_or_ruled_closes(campaign: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+    import time
+
+    _quiet_check(monkeypatch)
+    frame = {**FATHER, "id": "C2", "paths": ["current_state.yaml"], "issue": "The scene summary is old."}
+    _findings(campaign, FATHER, frame)
+    fixed = [{"id": "audit-r40-1:C2", "resolution": "fixed", "reason": "A checkpoint set the frame."}]
+    ruled = [{"id": "audit-r40-1:C1", "resolution": "ruled", "reason": "The card already holds the canon."}]
+    with pytest.raises(rpg_state.RPGStateError) as error:
+        rpg_state.commit_distill(campaign, _distill(continuity=fixed + ruled))
+    assert "use ruled when the owner already holds the canon" in str(error.value)
+    later = time.time() + 5
+    os.utime(campaign / "current_state.yaml", (later, later))  # a checkpoint wrote it after the audit
+    assert rpg_state.commit_distill(campaign, _distill(continuity=fixed + ruled))["ok"]
+    log = _read(campaign, "session_log.md")
+    assert "audit-r40-1:C1 (ruled)" in log and "audit-r40-1:C2 (fixed)" in log
+
+
+def test_a_scene_frame_left_behind_is_reported_until_a_commit_sets_it(campaign: Path) -> None:
+    state = _read(campaign, "current_state.yaml")
+    _write(campaign, "current_state.yaml", state.replace("continuity_revision: 0", "continuity_revision: 30"))
+    assert card_refresh.frame_stale(campaign) == {"since": None, "behind": 30}
+    text, _ = scene_capsule.compose(campaign, "I look around.", session_id="s", settings=runtime_settings(campaign), full=True)
+    assert "[state] scene frame behind the play (last set long ago)" in text
+    moved = _read(campaign, "current_state.yaml").replace(
+        "summary: The interview is unresolved.", "summary: The witness named the courier."
+    )
+    rpg_state._stamp_frame(campaign, _read(campaign, "current_state.yaml"), {"current_state.yaml": moved.encode("utf-8")}, 30)
+    assert card_refresh.frame_revision(campaign) == 30 and card_refresh.frame_stale(campaign) is None
+    anchor_only = _read(campaign, "current_state.yaml").replace(
+        "resume_anchor: The witness waits for the next question.", "resume_anchor: The witness is gone."
+    )
+    rpg_state._stamp_frame(campaign, _read(campaign, "current_state.yaml"), {"current_state.yaml": anchor_only.encode("utf-8")}, 31)
+    assert card_refresh.frame_revision(campaign) == 30  # the anchor alone is not the frame
