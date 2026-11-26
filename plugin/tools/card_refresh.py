@@ -380,8 +380,12 @@ class Card:
         self.tier = int(tier.group(1)) if tier else 0
 
 
-def load_cards(campaign: Path) -> list[Card]:
+def load_cards(campaign: Path, texts: dict[str, str] | None = None) -> list[Card]:
+    """Every card; `texts` holds candidate texts (a commit not yet written) that replace or add files."""
+
+    texts = texts or {}
     cards: list[Card] = []
+    seen: set[str] = set()
     for folder in ENTITY_DIRS:
         directory = campaign / folder
         if not directory.is_dir():
@@ -389,7 +393,13 @@ def load_cards(campaign: Path) -> list[Card]:
         for path in sorted(directory.glob("*.md")):
             if path.name.startswith("_"):
                 continue
-            cards.append(Card(f"{folder}/{path.name}", folder, read_text(path)))
+            relative = f"{folder}/{path.name}"
+            seen.add(relative)
+            cards.append(Card(relative, folder, texts.get(relative) or read_text(path)))
+    for relative, text in sorted(texts.items()):
+        folder = entity_folder(relative)
+        if folder is not None and relative not in seen:
+            cards.append(Card(relative, folder, text))
     return cards
 
 
@@ -422,6 +432,29 @@ def _contains(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
     return any(haystack[index : index + size] == needle for index in range(len(haystack) - size + 1))
 
 
+def _log_entries(campaign: Path, pack: dict[str, Any], *, archives: bool = False) -> list[tuple[int, str, tuple[str, ...]]]:
+    """(revision, receipt text, folded words) for each durable receipt, oldest first; with `archives`, the
+    rotated logs too (each revision once)."""
+
+    texts = []
+    if archives:
+        rotated = sorted(
+            (campaign / "archive").glob("session_log_through_r*.md"),
+            key=lambda path: int(re.search(r"(\d+)", path.stem).group(1)) if re.search(r"(\d+)", path.stem) else 0,
+        )
+        texts.extend(read_text(path) for path in rotated)
+    texts.append(read_text(campaign / "session_log.md"))
+    found: dict[int, str] = {}
+    for text in texts:
+        for revision, body in receipts(text):
+            found.setdefault(revision, body)
+    return [(revision, body, tuple(lang_pack.words(body, pack))) for revision, body in sorted(found.items())]
+
+
+def _names_card(card: "Card", text: str, words: tuple[str, ...]) -> bool:
+    return card.path in text or any(_contains(words, name) for name in card.names)
+
+
 def activity(campaign: Path, cards: list[Card] | None = None) -> dict[str, dict[str, Any]]:
     """Per card path: its refresh revision, the later durable revisions that wrote it or named it, and
     whether the session log starts after the refresh (so the count is a lower bound)."""
@@ -430,23 +463,19 @@ def activity(campaign: Path, cards: list[Card] | None = None) -> dict[str, dict[
     cards = load_cards(campaign) if cards is None else cards
     pack = _pack(campaign)
     _name_forms(cards, pack, state_summary(campaign).get("player_name") or "")
-    entries = [(revision, text, tuple(lang_pack.words(text, pack))) for revision, text in receipts(read_text(campaign / "session_log.md"))]
+    entries = _log_entries(campaign, pack)
     first = min((revision for revision, _, _ in entries), default=None)
     result: dict[str, dict[str, Any]] = {}
     for card in cards:
         since = card.refreshed or 0
-        count = 0
-        for revision, text, words in entries:
-            if revision <= since:
-                continue
-            if card.path in text or any(_contains(words, name) for name in card.names):
-                count += 1
+        count = sum(1 for revision, text, words in entries if revision > since and _names_card(card, text, words))
         result[card.path] = {
             "title": card.title,
             "refreshed": card.refreshed,
             "count": count,
             "partial": first is not None and since < first - 1,
             "tier": card.tier,
+            "raised": raised_tier(card.text),
         }
     return result
 
@@ -458,14 +487,12 @@ def due_cards(campaign: Path, cards: list[Card] | None = None) -> list[dict[str,
     whatever its tier says."""
 
     threshold = refresh_after(Path(campaign))
-    if threshold <= 0:
-        return []
     found = [
         {"path": path, **info}
         for path, info in activity(Path(campaign), cards).items()
-        if info["count"] >= threshold
+        if (threshold > 0 and info["count"] >= threshold) or info["raised"]
     ]
-    return sorted(found, key=lambda item: (-item["count"], item["path"]))
+    return sorted(found, key=lambda item: (not item["raised"], -item["count"], item["path"]))
 
 
 def hot_paths(campaign: Path, cards: list[Card] | None = None) -> set[str]:
@@ -494,3 +521,257 @@ def live_titles(folder: str) -> str:
     """The live section titles of one kind of card, for messages."""
 
     return ", ".join((*LIVE_SECTIONS.get(folder, ())[:1], NOW, *LIVE_SECTIONS.get(folder, ())[1:]))
+
+
+# ---------------------------------------------------------------------------
+# Tiers follow the play
+# ---------------------------------------------------------------------------
+
+# Durable revisions over the whole campaign (rotated logs included) that wrote
+# a card or named its entity: at this many a T1 card becomes T2, and a T2 card
+# T3. A card the play keeps returning to is supporting, then major, whatever
+# tier it was given when it first appeared.
+PROMOTE_AT = {1: 15, 2: 50}
+TIER_LINE_RE = re.compile(r"(?mi)^(Tier:[ \t]*)T([123])\b.*$")
+RAISED_LABEL = "Tier raised"
+RAISED_RE = re.compile(r"(?mi)^Tier raised:[ \t]*(.*?)[ \t]*$\n?")
+LEDGER_TIER_RE = re.compile(r"\|\s*T[0-3]\s*\|")
+TIER_NEEDS = {
+    "characters": "Power Band, every Agency Card field, Core, Stats, Distinct Appearance, Depth",
+    "places": "Core, Now, Presence Logic, Baseline Routine, Sensory Identity, Spatial And Visual Description",
+    "factions": "Stable Capability, member stats, Representative Face, Key Places, Resources",
+}
+
+
+def raised_tier(text: str) -> str:
+    """The `Tier raised:` line of a card the writer promoted and nobody has refreshed since, or ""."""
+
+    match = RAISED_RE.search(text)
+    return match.group(1).strip() if match else ""
+
+
+def lifetime_counts(campaign: Path, cards: list[Card] | None = None) -> dict[str, int]:
+    """Per card: durable revisions over the whole campaign that wrote it or named it."""
+
+    campaign = Path(campaign)
+    cards = load_cards(campaign) if cards is None else cards
+    pack = _pack(campaign)
+    _name_forms(cards, pack, state_summary(campaign).get("player_name") or "")
+    entries = _log_entries(campaign, pack, archives=True)
+    return {card.path: sum(1 for _, text, words in entries if _names_card(card, text, words)) for card in cards}
+
+
+def promotions(campaign: Path, cards: list[Card] | None = None) -> list[dict[str, Any]]:
+    """Cards whose lifetime count reached the next tier's threshold: (path, title, from, to, count)."""
+
+    campaign = Path(campaign)
+    cards = load_cards(campaign) if cards is None else cards
+    counts = lifetime_counts(campaign, cards)
+    found = []
+    for card in cards:
+        if card.tier not in PROMOTE_AT:
+            continue
+        target = card.tier
+        while target in PROMOTE_AT and counts.get(card.path, 0) >= PROMOTE_AT[target]:
+            target += 1
+        if target > card.tier:
+            found.append({"path": card.path, "title": card.title, "from": card.tier, "to": target, "count": counts[card.path]})
+    return found
+
+
+def promote_text(text: str, folder: str, *, to: int, count: int, revision: int, when: str = "") -> str:
+    """The card raised to tier `to`: its Tier line, a `Tier raised:` line until it is refreshed, and the old
+    tier in `## History`."""
+
+    match = TIER_LINE_RE.search(text)
+    if match is None:
+        return text
+    old = match.group(2)
+    newline = _newline(text)
+    raised = (
+        f"{RAISED_LABEL}: T{old} → T{to} at r{revision} ({count} durable revisions name it); fill what a "
+        f"T{to} card needs ({TIER_NEEDS.get(folder, 'its live sections')}), then list it in card_refresh"
+    )
+    text = text[: match.start()] + f"{match.group(1)}T{to}" + newline + newline + raised + text[match.end() :]
+    return add_history(text, [f"Tier: T{old}"], revision=revision, when=when)
+
+
+def clear_raised(text: str) -> str:
+    """The card without its `Tier raised:` line (and the blank line it leaves), once it is refreshed."""
+
+    match = RAISED_RE.search(text)
+    if match is None:
+        return text
+    start, end = match.start(), match.end()
+    newline = _newline(text)
+    if text[start - len(newline) * 2 : start] == newline * 2:
+        start -= len(newline)
+    return text[:start] + text[end:]
+
+
+def promote_ledger(text: str, card_title: str, card_path: str, to: int) -> str:
+    """The creation ledger with the card's line set to tier `to` (the line naming its title or its path)."""
+
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        if not line.lstrip().startswith("-") or "|" not in line:
+            continue
+        first = line.split("|", 1)[0].strip().lstrip("-").strip().strip("`").strip()
+        if first == card_title or f"| {card_path} |" in line or f"|{card_path}|" in line:
+            lines[index] = LEDGER_TIER_RE.sub(f"| T{to} |", line, count=1)
+            break
+    return "".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Rows in relationship_map.md and active_cast.md
+# ---------------------------------------------------------------------------
+
+ROW_FILES = ("relationship_map.md", "active_cast.md")
+DIGITS_RE = re.compile(r"\d+")
+
+
+def _cell(header: list[str], row: list[str], name: str) -> str:
+    lowered = [cell.strip().casefold() for cell in header]
+    if name not in lowered:
+        return ""
+    position = lowered.index(name)
+    return row[position].strip() if position < len(row) else ""
+
+
+def table_rows(campaign: Path, texts: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """Every row of the two tables: file, key (what set_cells takes), label, revision, the name groups a
+    receipt must all name to count for it, and the cards it belongs to."""
+
+    campaign = Path(campaign)
+    texts = texts or {}
+    pack = _pack(campaign)
+    cards = load_cards(campaign, texts)
+    player = state_summary(campaign).get("player_name") or ""
+    _name_forms(cards, pack, player)
+    index: dict[tuple[str, ...], Card] = {}
+    for card in cards:
+        if card.folder == "characters":
+            for form in card.names:
+                index.setdefault(form, card)
+    player_words = tuple(lang_pack.words(player, pack))
+
+    def resolve(cell: str) -> tuple[list[tuple[str, ...]], Card | None, bool]:
+        words = tuple(lang_pack.words(re.split(r"\s*[(\[]", cell, maxsplit=1)[0], pack))
+        card = index.get(words)
+        is_player = bool(words) and (words == player_words or (len(words) == 1 and words[0] in player_words))
+        names = card.names if card is not None else ([words] if words else [])
+        return names, card, is_player
+
+    found: list[dict[str, Any]] = []
+    for relative in ROW_FILES:
+        text = texts.get(relative)
+        if text is None:
+            text = read_text(campaign / relative)
+        header, data = owner_ops.table_rows(text)
+        if not header:
+            continue
+        for row in data:
+            first = row[0].strip() if row else ""
+            if not first or first.casefold().startswith("example"):
+                continue
+            match = DIGITS_RE.search(_cell(header, row, "revision"))
+            revision = int(match.group(0)) if match else 0
+            if relative == "active_cast.md":
+                names, card, _ = resolve(first)
+                found.append({"path": relative, "key": first, "label": first, "revision": revision,
+                              "groups": [names] if names else [], "cards": [card.path] if card else []})
+                continue
+            a, direction, b = first, _cell(header, row, "direction"), _cell(header, row, "to")
+            a_names, a_card, a_player = resolve(a)
+            b_names, b_card, b_player = resolve(b)
+            groups = [b_names] if a_player else [a_names] if b_player else [a_names, b_names]
+            found.append({"path": relative, "key": [a, direction, b], "label": f"{a} {direction} {b}",
+                          "revision": revision, "groups": [group for group in groups if group],
+                          "cards": [card.path for card in (a_card, b_card) if card is not None]})
+    return found
+
+
+def due_rows(campaign: Path, texts: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """Rows that `runtime.card_refresh_after` later durable revisions named (both people, or the one who is
+    not the player character) since the row's `Revision`: they no longer say what is true."""
+
+    campaign = Path(campaign)
+    threshold = refresh_after(campaign)
+    if threshold <= 0:
+        return []
+    entries = _log_entries(campaign, _pack(campaign))
+    found = []
+    for row in table_rows(campaign, texts):
+        if not row["groups"]:
+            continue
+        count = sum(
+            1
+            for revision, _, words in entries
+            if revision > row["revision"] and all(any(_contains(words, name) for name in group) for group in row["groups"])
+        )
+        if count >= threshold:
+            found.append({**row, "count": count})
+    return found
+
+
+# ---------------------------------------------------------------------------
+# Where places are
+# ---------------------------------------------------------------------------
+
+PLACE_FIELDS = {"characters": ("Home",), "places": ("Region or parent place",)}
+
+
+def place_conflicts(campaign: Path, texts: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """A Home or a parent-place field that names two places the place cards keep apart.
+
+    Place cards own geography: a place's `Region or parent place` says where it
+    is. When one field names two places and neither card puts one inside the
+    other, at least one of the two statements is wrong, and the place cards say
+    which.
+    """
+
+    campaign = Path(campaign)
+    pack = _pack(campaign)
+    cards = load_cards(campaign, texts)
+    places = [card for card in cards if card.folder == "places"]
+    forms = {
+        card.path: [form for form in dict.fromkeys(
+            [tuple(lang_pack.words(card.title, pack)), *(tuple(lang_pack.words(alias, pack)) for alias in _aliases(card.text))]
+        ) if form]
+        for card in places
+    }
+    region = {card.path: _fields(_sections(card.text).get("Core", [])).get("Region or parent place", "") for card in places}
+
+    def named(text: str) -> list[Card]:
+        words = tuple(lang_pack.words(text, pack))
+        hits = [card for card in places if any(_contains(words, form) for form in forms[card.path])]
+        # A shorter name inside a longer one ("Kadıköy" in "Kadıköy Barlar Sokağı") is not a second place.
+        longest = {card.path: max(len(form) for form in forms[card.path] if _contains(words, form)) for card in hits}
+        return [card for card in hits if not any(
+            other is not card and longest[other.path] > longest[card.path]
+            and any(_contains(other_form, form) for other_form in forms[other.path] for form in forms[card.path])
+            for other in hits
+        )]
+
+    def inside(child: Card, parent: Card, depth: int = 0) -> bool:
+        if depth > 6:
+            return False
+        holders = named(region.get(child.path, ""))
+        return any(holder is parent or inside(holder, parent, depth + 1) for holder in holders if holder is not child)
+
+    found: list[dict[str, Any]] = []
+    for card in cards:
+        for field in PLACE_FIELDS.get(card.folder, ()):
+            value = _fields(_sections(card.text).get("Core", [])).get(field, "")
+            hits = [hit for hit in named(value) if hit is not card]
+            for index, first in enumerate(hits):
+                for second in hits[index + 1 :]:
+                    if inside(first, second) or inside(second, first):
+                        continue
+                    found.append({
+                        "path": card.path, "title": card.title, "field": field, "value": value,
+                        "places": [(first.title, first.path, region.get(first.path, "")),
+                                   (second.title, second.path, region.get(second.path, ""))],
+                    })
+    return found

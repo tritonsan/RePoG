@@ -4984,6 +4984,9 @@ def _check_campaign(
             runtime_checks.check_rolls(campaign_path, profile_text, profile_path, add)
         runtime_checks.check_notes(campaign_path, present_npcs, add)
         runtime_checks.check_cards(campaign_path, add)
+        runtime_checks.check_rows(campaign_path, add)
+        runtime_checks.check_places(campaign_path, add)
+        runtime_checks.check_tiers(campaign_path, add)
         findings.extend(
             _content_checks().check_campaign_content(
                 campaign_path,

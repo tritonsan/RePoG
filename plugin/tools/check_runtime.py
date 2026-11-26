@@ -104,13 +104,13 @@ def check_profile(profile_text: str, path: Path, add: Add) -> None:
         )
     runtime = block_scalars(profile_text, "runtime")
     for key, value in runtime.items():
-        if key == "card_refresh_after":
-            if not value.isdigit() or int(value) > card_refresh.MAX_REFRESH_AFTER:
+        numeric = {"card_refresh_after": card_refresh.MAX_REFRESH_AFTER, "continuity_audit_every": 1000}
+        if key in numeric:
+            if not value.isdigit() or int(value) > numeric[key]:
                 add(
                     "error",
                     "runtime_setting_invalid",
-                    f"runtime.card_refresh_after is '{value}'; use a whole number from 0 (off) to "
-                    f"{card_refresh.MAX_REFRESH_AFTER}.",
+                    f"runtime.{key} is '{value}'; use a whole number from 0 (off) to {numeric[key]}.",
                     path,
                 )
             continue
@@ -312,6 +312,14 @@ def check_cards(campaign: Path, add: Add) -> None:
         return
     for item in due:
         folder = item["path"].split("/", 1)[0]
+        if item.get("raised"):
+            add(
+                "warning",
+                "card_refresh_due",
+                f"{item['title']} ({item['path']}): {item['raised']}.",
+                campaign / item["path"],
+            )
+            continue
         stamp = (
             f"was last refreshed at revision {item['refreshed']}"
             if item["refreshed"]
@@ -325,5 +333,64 @@ def check_cards(campaign: Path, add: Add) -> None:
             f"Rewrite its live sections ({card_refresh.live_titles(folder)}) and its relationship_map.md and "
             "active_cast.md rows to the present, and list it in card_refresh; the writer keeps replaced "
             "values in ## History.",
+            campaign / item["path"],
+        )
+
+
+def check_rows(campaign: Path, add: Add) -> None:
+    """Relationship and cast rows that later durable revisions overtook (`row_refresh_due`)."""
+
+    try:
+        rows = card_refresh.due_rows(campaign)
+    except Exception:  # an unreadable table must not break the full check
+        return
+    by_file: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_file.setdefault(row["path"], []).append(row)
+    for relative, items in by_file.items():
+        shown = "; ".join(f"{row['label']} (revision {row['revision']}, {row['count']} later)" for row in items[:12])
+        more = f", and {len(items) - 12} more" if len(items) > 12 else ""
+        add(
+            "warning",
+            "row_refresh_due",
+            f"{len(items)} row(s) of {relative} no longer say what is true: {shown}{more}. Bring each to the "
+            "present with set_cells at the next distill; a row still true takes any column with its current "
+            "text, which stamps its Revision.",
+            campaign / relative,
+        )
+
+
+def check_places(campaign: Path, add: Add) -> None:
+    """A Home or parent place naming two places the place cards keep apart (`place_conflict`)."""
+
+    try:
+        conflicts = card_refresh.place_conflicts(campaign)
+    except Exception:
+        return
+    for conflict in conflicts:
+        (first, first_path, first_region), (second, second_path, second_region) = conflict["places"]
+        add(
+            "warning",
+            "place_conflict",
+            f"{conflict['title']}: {conflict['field']} '{conflict['value']}' names {first} and {second}, but "
+            f"{first_path} puts {first} in '{first_region}' and {second_path} puts {second} in '{second_region}'. "
+            f"Place cards own where places are: write the {conflict['field']} they allow.",
+            campaign / conflict["path"],
+        )
+
+
+def check_tiers(campaign: Path, add: Add) -> None:
+    """Cards the next full distill raises to a higher tier (`tier_promotion_pending`, info)."""
+
+    try:
+        raised = card_refresh.promotions(campaign)
+    except Exception:
+        return
+    for item in raised:
+        add(
+            "info",
+            "tier_promotion_pending",
+            f"{item['title']} ({item['path']}): {item['count']} durable revisions name it, so the next full "
+            f"distill raises it from T{item['from']} to T{item['to']}.",
             campaign / item["path"],
         )

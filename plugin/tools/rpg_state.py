@@ -29,6 +29,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
 import card_refresh
+import continuity
 import curation
 import file_transaction
 import lang_pack
@@ -91,6 +92,10 @@ UNDEFERRABLE_GATE_RULES = frozenset({"minor_romance_history"})
 # the people present and of the scene's place cannot go to the curator, since
 # play keeps changing them under its hash check.
 REFRESH_GATE_RULE = "card_refresh_due"
+# Checked on what the distill would leave, never deferred (persistence playbook 3D).
+ROW_GATE_RULE = "row_refresh_due"
+PLACE_GATE_RULE = "place_conflict"
+CONTINUITY_GATE_RULE = "continuity_open"
 # Full-check warnings after a distill that put their file on the curator's list.
 CURATION_DUE_RULES = frozenset(
     {
@@ -1485,7 +1490,7 @@ def _finish_candidates(
                     }
                 )
             if relative in refreshed or (root is not None and original is None):
-                text = card_refresh.stamp_refresh(text, stamp_revision)
+                text = card_refresh.clear_raised(card_refresh.stamp_refresh(text, stamp_revision))
         text = owner_ops.stamp_revision(text, stamp_revision)
         candidates[relative] = text.encode("utf-8")
         if len(text) > SIZE_WARNING_TEXT:
@@ -2603,6 +2608,7 @@ DISTILL_PAYLOAD_FIELDS = {
     "rotate_log",
     "deferred_reconcile",
     "card_refresh",
+    "continuity",
 }
 
 
@@ -2770,6 +2776,112 @@ def _distill_gate(
     return unreconciled, []
 
 
+def _candidate_texts(root: Path, candidates: dict[str, bytes]) -> dict[str, str]:
+    """The distill's Markdown candidates as text, so a gate can read the campaign as it would be."""
+
+    return {relative: data.decode("utf-8") for relative, data in candidates.items() if relative.endswith(".md")}
+
+
+def _content_gate(root: Path, candidates: dict[str, bytes]) -> list[dict[str, str]]:
+    """What the campaign would still hold wrong after this distill: table rows behind the play, and a Home
+    or parent place that names two places the place cards keep apart.
+
+    Both are read from the candidates, so a row counts as refreshed once this
+    distill's `set_cells` stamps its Revision, and a place conflict once the
+    card says where it is. Neither can go to the curator: the tables change
+    every few turns, and a one-line field is quicker to fix here.
+    """
+
+    texts = _candidate_texts(root, candidates)
+    found: list[dict[str, str]] = []
+    try:
+        rows = card_refresh.due_rows(root, texts)
+        conflicts = card_refresh.place_conflicts(root, texts)
+    except Exception:  # a broken count must not make the distill impossible
+        return []
+    for row in rows:
+        key = json.dumps(row["key"], ensure_ascii=False)
+        found.append(
+            {
+                "path": row["path"],
+                "rule": ROW_GATE_RULE,
+                "message": (
+                    f"{row['label']} (row revision {row['revision']}): {row['count']} later durable revisions name "
+                    f"it. Bring it to the present with {{\"op\": \"set_cells\", \"key\": {key}, \"cells\": {{...}}}}; "
+                    "a row still true takes any column with its current text, which stamps its Revision"
+                ),
+            }
+        )
+    for conflict in conflicts:
+        (first, first_path, first_region), (second, second_path, second_region) = conflict["places"]
+        found.append(
+            {
+                "path": conflict["path"],
+                "rule": PLACE_GATE_RULE,
+                "message": (
+                    f"{conflict['title']}: {conflict['field']} '{conflict['value']}' names {first} and {second}, but "
+                    f"{first_path} puts {first} in '{first_region}' and {second_path} puts {second} in "
+                    f"'{second_region}'. Place cards own where places are: write the {conflict['field']} they allow"
+                ),
+            }
+        )
+    return found
+
+
+def _continuity_gate(open_findings: dict[str, dict[str, Any]], closures: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The oldest open continuity findings this distill must close and does not."""
+
+    need = continuity.required_closures(len(open_findings))
+    if len(closures) >= need:
+        return []
+    closed = {item["id"] for item in closures}
+    waiting = [item for item in open_findings.values() if item["id"] not in closed][: need - len(closures)]
+    return [
+        {
+            "path": (item["paths"] or [""])[0],
+            "rule": CONTINUITY_GATE_RULE,
+            "message": (
+                f"{item['id']}: {item['issue']} Canon: {item['canonical']} Fix: {item['fix']} Close it with "
+                '"continuity": [{"id": "' + item["id"] + '", "resolution": "fixed" or "not_a_conflict", "reason": "..."}]'
+                " (fixed needs a change to one of its files in this distill)"
+            ),
+        }
+        for item in waiting
+    ]
+
+
+def _promote_cards(root: Path, candidates: dict[str, bytes], *, revision: int) -> list[dict[str, Any]]:
+    """Raise every card whose lifetime count reached its next tier, in the candidates and the ledger.
+
+    The play decides a card's weight: a T1 card that 15 durable revisions wrote
+    or named becomes T2, and at 50 a T2 card becomes T3. The card keeps a
+    `Tier raised:` line, and counts as behind the play, until a later commit
+    lists it in `card_refresh` with what the new tier needs filled in.
+    """
+
+    texts = _candidate_texts(root, candidates)
+    try:
+        cards = card_refresh.load_cards(root, texts)
+        raised = card_refresh.promotions(root, cards)
+    except Exception:  # promotion is bookkeeping: a broken count must not block the distill
+        return []
+    when = _fiction_when(root, candidates)
+    ledger = texts.get("creation_ledger.md")
+    if ledger is None and (root / "creation_ledger.md").is_file():
+        ledger = repog_runtime.read_text(root / "creation_ledger.md")
+    for item in raised:
+        relative = item["path"]
+        text = texts.get(relative) or repog_runtime.read_text(root / relative)
+        folder = card_refresh.entity_folder(relative) or "characters"
+        text = card_refresh.promote_text(text, folder, to=item["to"], count=item["count"], revision=revision, when=when)
+        candidates[relative] = text.encode("utf-8")
+        if ledger is not None:
+            ledger = card_refresh.promote_ledger(ledger, item["title"], relative, item["to"])
+    if raised and ledger is not None:
+        candidates["creation_ledger.md"] = ledger.encode("utf-8")
+    return [{"path": item["path"], "from": f"T{item['from']}", "to": f"T{item['to']}", "count": item["count"]} for item in raised]
+
+
 def _gate_error(unreconciled: list[dict[str, str]]) -> RPGStateError:
     listed = "; ".join(f"{item['path']} ({item['rule']})" for item in unreconciled[:12])
     reason = (
@@ -2779,12 +2891,23 @@ def _gate_error(unreconciled: list[dict[str, str]]) -> RPGStateError:
     undeferrable = sorted({item["rule"] for item in unreconciled} & UNDEFERRABLE_GATE_RULES)
     if undeferrable:
         reason += f"; {', '.join(undeferrable)} cannot be deferred"
-    if any(item["rule"] == REFRESH_GATE_RULE for item in unreconciled):
+    rules = {item["rule"] for item in unreconciled}
+    if REFRESH_GATE_RULE in rules:
         reason += (
             f"; a {REFRESH_GATE_RULE} card is reconciled by rewriting its live sections to the present "
             "(update_fields, replace_section) and listing its path in card_refresh, a card still true needs "
             "only the listing, and a card in the scene cannot be deferred"
         )
+    if ROW_GATE_RULE in rules:
+        reason += f"; each {ROW_GATE_RULE} row takes set_cells in this distill (a row still true: any column, same text)"
+    if PLACE_GATE_RULE in rules:
+        reason += f"; a {PLACE_GATE_RULE} is fixed by writing the field the place cards allow"
+    if CONTINUITY_GATE_RULE in rules:
+        reason += f"; close each {CONTINUITY_GATE_RULE} finding in this distill's continuity list"
+    if rules & {ROW_GATE_RULE, PLACE_GATE_RULE, CONTINUITY_GATE_RULE}:
+        reason += "; these cannot be deferred. Details: " + " | ".join(
+            item["message"] for item in unreconciled if item["rule"] in {ROW_GATE_RULE, PLACE_GATE_RULE, CONTINUITY_GATE_RULE}
+        )[:1500]
     return RPGStateError("distill_unreconciled", reason, extra={"unreconciled": unreconciled})
 
 
@@ -2968,12 +3091,24 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
         )
         refreshed = _parse_card_refresh(root, payload.get("card_refresh"), candidates, distill=True)
         unreconciled_findings, warnings = _distill_gate(root, mutation_paths, deferred, refreshed)
+        unreconciled_findings.extend(_content_gate(root, candidates))
+        open_findings = {item["id"]: item for item in continuity.open_findings(root)}
+        closures, problem = continuity.parse_resolutions(
+            payload.get("continuity"), open_findings, mutation_paths | refreshed
+        )
+        if problem:
+            raise RPGStateError("input_invalid", problem)
+        unreconciled_findings.extend(_continuity_gate(open_findings, closures))
         if unreconciled_findings:
             raise _gate_error(unreconciled_findings)
         warnings.extend(
             _finish_candidates(candidates, mutation_paths, stamp_revision=revision, root=root, refreshed=refreshed)
         )
         mutation_paths = mutation_paths | refreshed
+        promoted = _promote_cards(root, candidates, revision=revision)
+        mutation_paths = mutation_paths | {item["path"] for item in promoted} | (
+            {"creation_ledger.md"} if "creation_ledger.md" in candidates else set()
+        )
         warnings.extend(notes)
 
         state = _replace_nested_scalar(state_text, "persistence", "last_distilled_revision", revision)
@@ -2996,6 +3131,8 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
                 updated_log,
                 f"### Session Summary Through Revision {revision}\n\n{summary.strip()}",
             )
+        if closures:
+            updated_log = _append_block(updated_log, continuity.rulings_block(closures, revision, open_findings))
         updated_log = _append_block(
             updated_log,
             _distill_marker(
@@ -3012,6 +3149,10 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
     unreconciled = [
         target for target in meta["pending_cold_targets"] if target not in mutation_paths and target not in deferred
     ]
+    try:
+        continuity.record_closures(root, closures, revision)
+    except OSError as exc:  # the rulings are in the log; the open list catches up at the next distill
+        warnings.append({"rule": "continuity_closed_unwritten", "path": "", "message": str(exc)})
     check = _candidate_checker().check_campaign(root, scope="full")
     findings = [
         {
@@ -3043,6 +3184,7 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
         "archived_log": archived_path,
         "unreconciled_targets": unreconciled,
         "curation_due": curation_due,
+        "promoted": promoted,
         "full_check": {
             "ok": check["ok"],
             "error_count": check["error_count"],

@@ -191,6 +191,10 @@ waiting time. State each fact once, in its owner, and restate nothing:
   gets rooms, residents, or neighbours; never borrow another place's card.
 - A table row takes `set_cells` with the columns that changed. A note or a row
   that is still true needs no edit, even when the scene touched it.
+- `set_cells` stamps the row's `Revision`. A `relationship_map.md` or
+  `active_cast.md` row the capsule lists under `Rows behind the play` is
+  brought to the present the same way; the next full distill refuses to close
+  while one is left (`row_refresh_due`).
 
 Each mutation names one `path`. Prefer `ops`: the writer
 finds the place, so old text is never copied back and deleting costs as little
