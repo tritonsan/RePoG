@@ -220,6 +220,38 @@ def _rule_error(pure: PurePosixPath) -> str | None:
     return None
 
 
+def _listed_spelling(root: Path, relative: Path) -> Path:
+    """`relative` with every existing part spelled the way its folder lists it.
+
+    `Path.resolve()` already does this on Windows, but macOS keeps the case as
+    written, so on a case-insensitive volume a variant would pass as its own
+    spelling. A part that does not exist yet keeps the spelling it was given.
+    """
+
+    current = root
+    spelled: list[str] = []
+    for part in relative.parts:
+        candidate = current / part
+        try:
+            names = os.listdir(current)
+        except OSError:
+            names = []
+        if part not in names and candidate.exists():
+            wanted = unicodedata.normalize("NFC", part).casefold()
+            for name in names:
+                if unicodedata.normalize("NFC", name).casefold() != wanted:
+                    continue
+                try:
+                    if os.path.samefile(current / name, candidate):
+                        part = name
+                        break
+                except OSError:
+                    continue
+        spelled.append(part)
+        current = current / part
+    return Path(*spelled)
+
+
 def path_error(campaign: Path, value: Any) -> str | None:
     """Why `value` is not an allowed curation target, or None when it is.
 
@@ -255,6 +287,7 @@ def path_error(campaign: Path, value: Any) -> str | None:
         resolved = (root / Path(*pure.parts)).resolve().relative_to(root)
     except (OSError, ValueError):
         return "escapes the campaign folder"
+    resolved = _listed_spelling(root, resolved)
     canonical = resolved.as_posix()
     if not resolved.parts:
         return "must name a file inside the campaign folder"

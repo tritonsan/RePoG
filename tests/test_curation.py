@@ -877,6 +877,16 @@ def test_case_variant_must_use_the_files_own_spelling(campaign: Path) -> None:
     assert any("own spelling" in error for error in curation.validate_staged(campaign, payload))
 
 
+def test_listed_spelling_names_each_part_as_its_folder_lists_it(campaign: Path) -> None:
+    # resolve() keeps the written case on macOS; the folder listing does not.
+    if not (campaign / "Characters" / "Witness.md").exists():
+        pytest.skip("case-sensitive file system: the variant names a different, missing file")
+    root = campaign.resolve()
+    assert curation._listed_spelling(root, Path("Characters/Witness.md")) == Path("characters/witness.md")
+    # A file that does not exist yet keeps the spelling it was given.
+    assert curation._listed_spelling(root, Path("Characters/Newcomer.md")) == Path("characters/Newcomer.md")
+
+
 def test_non_ascii_note_names_are_allowed(campaign: Path) -> None:
     _write(campaign / "characters" / "İlse.md", "# İlse\n\n## Now\n\nŞehirde.\n")
     _write(campaign / "characters" / "ılgaz.md", "# Ilgaz\n")
@@ -1109,7 +1119,14 @@ def _stage_raw(campaign: Path, name: str, raw: bytes, *, age: float = 120) -> Pa
 
 def test_read_staged_types_a_file_nested_past_the_recursion_limit(campaign: Path) -> None:
     # json.loads raises RecursionError, not JSONDecodeError, for such a file.
-    path = _stage_raw(campaign, "r0-witness", b'{"curation_id": "r0-witness", "mutations": ' + _deep_json(5000) + b"}")
+    deep = b'{"curation_id": "r0-witness", "mutations": ' + _deep_json(5000) + b"}"
+    try:
+        json.loads(deep)
+    except RecursionError:
+        pass
+    else:
+        pytest.skip("this Python reads the file; the payload depth check refuses it instead")
+    path = _stage_raw(campaign, "r0-witness", deep)
     with pytest.raises(curation.CurationError) as caught:
         curation.read_staged(path)
     assert caught.value.category == "input_invalid" and "nests too deeply" in str(caught.value)
@@ -1204,7 +1221,10 @@ def test_cli_validate_reports_an_unreadable_file_instead_of_crashing(
     _stage_raw(campaign, "r0-deep", b'{"curation_id": "r0-deep", "mutations": ' + _deep_json(5000) + b"}")
     assert curation.main(["validate", str(campaign)]) == 1
     report = json.loads(capsys.readouterr().out)["files"][0]
-    assert report["ready"] is False and report["errors"] == ["staged file nests too deeply to read"]
+    assert report["ready"] is False and len(report["errors"]) == 1
+    # Older Pythons stop in the JSON reader; newer ones parse it and the
+    # depth check refuses it. Either way the file is reported, not a crash.
+    assert report["errors"][0] == "staged file nests too deeply to read" or "nests deeper than" in report["errors"][0]
 
 
 def test_read_staged_stops_at_the_size_cap(campaign: Path, monkeypatch: pytest.MonkeyPatch) -> None:
