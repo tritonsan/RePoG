@@ -1,0 +1,48 @@
+name: World package
+description: Propose a researched reference setting, or fix one that ships.
+labels: ["world-package"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        World packages are reference material that a player can draw on in
+        Session 0. The guide is
+        [contributing/world-packages.md](https://github.com/tritonsan/RePoG/blob/main/contributing/world-packages.md).
+  - type: input
+    id: setting
+    attributes:
+      label: Setting
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of setting
+      options:
+        - An original world of my own
+        - A public-domain setting (myth, folklore, classic fiction)
+        - A commercial franchise
+        - A fix to a package that ships
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: The era, region, and kind of campaign the package would offer by default.
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Sources
+      description: The works you plan to cite, with editions or translations.
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Rules
+      options:
+        - label: The package will be in my own words and copy no passages, rules text, maps, or artwork from a source.
+          required: true
+        - label: It will follow the content rules, including that no one under 18 appears in any romantic or sexual context.
+          required: true

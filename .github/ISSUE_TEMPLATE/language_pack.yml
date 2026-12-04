@@ -1,0 +1,49 @@
+name: Language pack
+description: Add a language, or improve the word lists and patterns of one that ships.
+labels: ["language-pack"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Language packs keep replies natural in a language and keep the age
+        rule working in it. The guide is
+        [contributing/language-packs.md](https://github.com/tritonsan/RePoG/blob/main/contributing/language-packs.md).
+  - type: input
+    id: language
+    attributes:
+      label: Language and code
+      placeholder: Italian (it)
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What you want to do
+      options:
+        - Add a new language
+        - Improve a language that ships
+        - Report a wrong word or pattern
+    validations:
+      required: true
+  - type: dropdown
+    id: speaker
+    attributes:
+      label: Your knowledge of the language
+      options:
+        - Native speaker
+        - Fluent
+        - Learning it
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: The fields you plan to fill or change, with examples of the replies they would catch.
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Where the entries come from
+      description: A style guide, a corpus count, replies you reviewed, or your own reading.
