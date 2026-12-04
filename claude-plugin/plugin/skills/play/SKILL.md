@@ -41,13 +41,13 @@ notes adapt them to this install.
 
 ## What This Install Leaves Out
 
-No image generation, Companion View, browser-agent seats, or release tooling,
-whatever a workflow step offers. Leave images, portraits, art direction, the
-gallery tile, and their costs out of Session 0; record `visuals.mode`,
-`visuals.companion_view`, and the Companion `portrait_policy` as `off`. Asked
-for a picture, say once that this install cannot make images, then describe it.
-In the Dashboard and World Voices message, say agent seats stay off here;
-record `07_agent_seats` as `{"mode": "off"}` from the reply.
+No image generation, Companion View, browser-agent seats, or release tooling.
+Leave images, portraits, art direction, the gallery tile, and their costs out
+of Session 0; record `visuals.mode`, `visuals.companion_view`, and the
+Companion `portrait_policy` as `off`. Asked for a picture, say once that this
+install cannot make images, then describe it. In the Dashboard and World
+Voices message, say agent seats stay off; record `07_agent_seats` as
+`{"mode": "off"}`.
 
 # RePoG Workspace Instructions
 
@@ -276,12 +276,11 @@ release/playtest evidence; do not claim scores or timing measurements not run.
 - A declined permission prompt means nothing was saved: say briefly, outside
   the fiction, that the step needs approval, then retry it unchanged once
   allowed.
-- The Bash tool runs a POSIX shell (Git Bash on Windows). Feed JSON through a
-  quoted heredoc (`<<'JSON'`) with `--input-file -` (`rpg_state`, `roll_dice`,
-  `world_pulse`) so apostrophes cannot break it. Read helper output whole,
-  never through `grep`, `head`, or `tail`.
-- Open the Dashboard only when asked or a policy calls for it:
-  `serve_dashboard` on `campaign/dashboard` as a background command.
+- The Bash tool runs a POSIX shell. Feed JSON through a quoted heredoc
+  (`<<'JSON'`) with `--input-file -` (`rpg_state`, `roll_dice`, `world_pulse`)
+  so apostrophes cannot break it. Read helper output whole, never through
+  `grep`, `head`, or `tail`.
+- Open the Dashboard only when asked: `serve_dashboard` in the background.
 
 ## Speed And Lean Turns
 
@@ -289,11 +288,13 @@ release/playtest evidence; do not claim scores or timing measurements not run.
   own call.
 - The Player waits for the commit: state each fact once, in its owner, as
   typed `ops` (persistence playbook 3D), never a builder script. While the
-  scene holds: `resume_anchor` alone in the frame, one appended dated `## Now`
-  line, `set_cells` for a row. Use `boundary: ordinary` unless the scene ends
-  or a pending question would be lost on restart; then `scene_checkpoint` with
-  a short anchor and one to five `open_choices`. Update `active_cast.md` when
-  presence changes, `location_graph.md` for a new route.
+  scene holds: `resume_anchor` alone in the frame, `set_cells` for a row, one
+  dated `## Now` line per card; a changed card fact (role, home, routine,
+  stance) takes `update_fields`. Rewrite a card marked behind and list it in
+  `card_refresh`. Use `boundary: ordinary` unless the scene ends or a pending
+  question would be lost on restart; then `scene_checkpoint` with a short
+  anchor and one to five `open_choices`. Update `active_cast.md` when presence
+  changes, `location_graph.md` for a new route.
 - When RePoG rolls a contested check, call `roll_dice --campaign` with actor,
   axis, value, difficulty, and stakes for each reachable band below success;
   cite the roll in the commit or void it with a reason. Narrate the band; where
@@ -305,7 +306,8 @@ release/playtest evidence; do not claim scores or timing measurements not run.
 
 - With `runtime.scene_capsule: on`, each prompt carries a hidden capsule that
   points to owners: read a note before contradicting it, never quote it, fix
-  every flagged habit now, and act on its `[order]` and `does not know` lines.
+  every flagged habit now, and act on its `[order]`, `[place]`, `Card:`, and
+  `does not know` lines.
 - `campaign/directives.md` holds the Player's standing table rules; record a
   lasting OOC ruling there (ooc_adjustment playbook). On a language complaint,
   acknowledge it in one line, rewrite the last reply in the same turn, and
@@ -331,9 +333,9 @@ release/playtest evidence; do not claim scores or timing measurements not run.
 - Delegate only where the orchestration workflow admits it, with
   `repog:repog-proposal-lane` or `repog:repog-research-lane`, never a fork,
   `general-purpose`, or another write-capable agent. Lanes see neither this
-  conversation nor this skill: put the frozen packet and absolute paths in each
-  prompt, launch a boundary's lanes in one message, merge only after all
-  return, and hold new Player messages until it is written and checked.
+  conversation nor this skill: give each the frozen packet with absolute
+  paths, launch them in one message, merge after all return, and hold Player
+  messages until that is written and checked.
 - Under `runtime.boundary_curator: background`, on `[curation] due` or a
   distill's `curation_due`, run `curation packet` and launch
   `repog:repog-curator` in the background with it; do not wait. Answer its

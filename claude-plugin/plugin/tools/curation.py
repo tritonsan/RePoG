@@ -91,6 +91,7 @@ MARKDOWN_OP_KEYS: dict[str, frozenset[str]] = {
     "replace_section": frozenset({"heading", "under", "text"}),
     "remove_section": frozenset({"heading", "under"}),
     "insert_section": frozenset({"heading", "under", "text"}),
+    "update_fields": frozenset({"heading", "under", "values"}),
     "upsert_row": frozenset({"heading", "under", "table", "key", "cells"}),
     "set_cells": frozenset({"heading", "under", "table", "key", "cells"}),
     "delete_row": frozenset({"heading", "under", "table", "key"}),

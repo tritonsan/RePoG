@@ -85,6 +85,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+import card_refresh
+import continuity
 import curation
 import lang_pack
 import owner_ops
@@ -172,7 +174,33 @@ VOICE_FIELD = "Voice signature"  # in the Depth section
 OPENED_FIELD = "opened at revision"  # in the threads.md Arc Compass
 CARD_KEY = "Card"  # the capsule's own line about a hidden Agency Card
 
-SECTION_ORDER = ("cast", "secrets", "limits", "knowledge", "directives", "language", "lint", "habits", "rolls", "curation")
+SECTION_ORDER = (
+    "cast",
+    "place",
+    "secrets",
+    "limits",
+    "knowledge",
+    "directives",
+    "language",
+    "lint",
+    "habits",
+    "rolls",
+    "curation",
+    "continuity",
+)
+PLACE_FIELDS = ("Status", "Held or run by", "Access")
+PRESENCE_CHARS = 240
+CARD_BEHIND = "Card refresh"  # the line key of a card that fell behind the play
+ROWS_BEHIND = "Rows refresh"  # the line key of the person's table rows that fell behind
+ROWS_BEHIND_TEXT = "  Rows behind the play: {rows}: set_cells them to the present"
+CARD_BEHIND_TEXT = (
+    "  Card: behind the play since {since}: rewrite its live sections and its relationship_map.md and "
+    "active_cast.md rows to the present, and list it in card_refresh"
+)
+NO_PLACE_NOTE = (
+    "[place] {location}: no place note. Before it gets rooms, residents, neighbours, or a layout, "
+    "create one (places/, creation_ledger.md); never borrow another place's card"
+)
 # Per-section character caps. The cast gets whatever the other sections leave
 # under the capsule cap, up to its own cap. A delta shows the language section
 # only when it changed (a language detected after the first prompt).
@@ -180,6 +208,7 @@ CAPS: dict[bool, dict[str, int]] = {
     True: {
         "header": 400,
         "cast": 4_400,
+        "place": 700,
         "secrets": 600,
         "limits": 400,
         "knowledge": 450,
@@ -189,10 +218,12 @@ CAPS: dict[bool, dict[str, int]] = {
         "habits": 200,
         "rolls": 400,
         "curation": 250,
+        "continuity": 900,
     },
     False: {
         "header": 400,
         "cast": 1_600,
+        "place": 450,
         "secrets": 250,
         "limits": 400,
         "knowledge": 300,
@@ -202,11 +233,13 @@ CAPS: dict[bool, dict[str, int]] = {
         "habits": 200,
         "rolls": 250,
         "curation": 120,
+        "continuity": 600,
     },
 }
 # What a delta shows for a section that had content and is now empty.
 CLEARED = {
     "cast": "[cast] nobody present or named.",
+    "place": "[place] no scene place recorded.",
     "secrets": "[secrets] nothing to guard for this cast.",
     "limits": "[limits] no years under 18 in this cast's notes.",
     "knowledge": "[knowledge] no recorded limits for the present cast.",
@@ -215,6 +248,7 @@ CLEARED = {
     "habits": f"[habits] none flagged in the last {HABIT_REPLIES} replies.",
     "rolls": "[rolls] no open receipts.",
     "curation": "[curation] nothing staged.",
+    "continuity": "[continuity] nothing open.",
 }
 DEFER_NOTE = "  (+{count} more in scope, shown on the next prompt)"
 WAIT_NOTE = "  (+{count} more lines on the next prompt)"
@@ -247,11 +281,18 @@ FORMAT_CARD = (
     "Commit this turn whatever a restart would lose: an item that changed hands, a place, the time, a promise, "
     "anything learned. Only a turn that changes none of these is soft. Write each fact once: while the scene holds, "
     "resume_anchor alone, never current_scene.summary, ongoing_process or last_causal_beat.",
+    'A card fact that changed (role, home, routine, who runs a place, a stance toward the player character) is set in '
+    'place: {"op":"update_fields","heading":"Core","values":{"Home":""}}, also under "At-The-Table Agency Card"; the '
+    "writer keeps the old value in ## History. A card marked behind the play: rewrite its live sections, then add "
+    '"card_refresh":["characters/x.md"] to that commit.',
+    "Two records disagree: a recorded correction or Player ruling about that very fact wins, then the owner (place "
+    "cards say where places are, a person's card their own past, knowledge_boundaries.md who knows what), then the "
+    "earlier telling. Settle it from the records; never ask the Player to remember.",
     'A change a roll decided adds "roll_reference":"<roll_id>","outcome":"<band>". A list in current_state.yaml: '
     '{"op":"list_remove","key":"inventory","items":[""]}, also list_add and list_set. A passage in threads.md: '
     '"exact_replacements":[{"old":"","new":""}].',
-    'Owners by kind: knowledge: knowledge_boundaries.md, heading "Player And Character Knowledge"; relationship: '
-    "relationship_map.md; presence: active_cast.md; clue, secret: secrets_and_clues.md; route: location_graph.md; "
+    'Owners by kind: knowledge, clue, secret: knowledge_boundaries.md, heading "Player And Character Knowledge"; relationship: '
+    "relationship_map.md; presence: active_cast.md; route: location_graph.md; "
     'a new named person or place: creation_ledger.md, heading "Active Creations".',
     'Money and items: "mechanic_operations":[{"operation_id":"","operation":"consume_item","actor_id":"","item_id":"","amount":1}] '
     "with mechanics_state.json among the owners; add_item and remove_item take the same fields. [mechanics] lists "
@@ -1285,6 +1326,8 @@ def _member_block(
     knowledge: list[_Section],
     matcher: _Matcher,
     act_opened: int | None = None,
+    behind: dict[str, dict[str, Any]] | None = None,
+    rows: list[dict[str, Any]] | None = None,
 ) -> _Block:
     lines: list[_Line] = []
     held: frozenset[str] = frozenset()
@@ -1319,7 +1362,22 @@ def _member_block(
             lines.extend(_legacy_lines(note, card))
         labels = _note_labels(note.text)
         recorded = ("Tier", *CORE_FIELDS, *LEGACY_FIELDS, VOICE_FIELD)
-        held = frozenset({CARD_KEY, *(label for label in recorded if label.casefold() in labels)})
+        # A card that fell behind the play says so until it is refreshed; the
+        # line then leaves the view without a "no longer recorded" marker.
+        held = frozenset(
+            {CARD_KEY, CARD_BEHIND, ROWS_BEHIND, *(label for label in recorded if label.casefold() in labels)}
+        )
+        late = (behind or {}).get(note.path)
+        if late is not None:
+            since = f"r{late['refreshed']}" if late.get("refreshed") else "it was made"
+            text = f"  Card: {late['raised']}" if late.get("raised") else CARD_BEHIND_TEXT.format(since=since)
+            lines.append(_Line(CARD_BEHIND, _safe_clip(text, CARD_CHARS), True))
+        stale_rows = [row for row in (rows or []) if note.path in row["cards"]]
+        if stale_rows:
+            listed = "; ".join(
+                f"{row['label']} ({row['path'].removesuffix('.md')}, r{row['revision']})" for row in stale_rows[:3]
+            )
+            lines.append(_Line(ROWS_BEHIND, ROWS_BEHIND_TEXT.format(rows=listed), True))
         label, now = _state_text(sections)
         if now and label == "Now":
             # `## Now` grows at its end: its newest lines are the current state.
@@ -1356,6 +1414,39 @@ def _guarded_block(member: _Member, **context: Any) -> _Block:
         where = f" ({member.note.path})" if member.note is not None else ""
         lines = (_Line("", f"- {member.name}{where}", True), _Line("Now", "  (could not be read this turn)"))
         return _Block(member.key, lines, complete=False)
+
+
+def _place_lines(summary: dict[str, Any], matcher: _Matcher, behind: dict[str, dict[str, Any]]) -> list[str]:
+    """The scene's place card: who runs it, who may enter, how it stands, who is usually there.
+
+    A scene place with no note says so: a GM who borrows another place's card
+    for it moves that card's people and rooms into the wrong building.
+    """
+
+    location = _flat(summary.get("location") or "")
+    if not location:
+        return []
+    place = matcher.resolve(location, (PLACE,))
+    if place is None:
+        return [_clip(NO_PLACE_NOTE.format(location=location), CAPS[True]["place"])]
+    sections = _sections(place.text)
+    core = _core(sections)
+    lines = [f"[place] {place.title} ({place.path})"]
+    for label in PLACE_FIELDS:
+        value = core.get(label.casefold())
+        if value:
+            lines.append(f"  {label}: {_safe_clip(value, FIELD_CHARS)}")
+    label, now = _state_text(sections)
+    if now:
+        lines.append(f"  {label}: " + (_tail(now, NOW_CHARS) if label == "Now" else _share(now, NOW_CHARS)))
+    presence = next((section for section in sections if section.title.casefold() == "presence logic"), None)
+    if presence is not None and _items(presence.body):
+        lines.append("  Presence Logic: " + _share(_items(presence.body), PRESENCE_CHARS))
+    late = behind.get(place.path)
+    if late is not None:
+        since = f"r{late['refreshed']}" if late.get("refreshed") else "it was made"
+        lines.append(CARD_BEHIND_TEXT.format(since=since))
+    return lines
 
 
 def _roster(cast: list[_Member]) -> list[str]:
@@ -1668,13 +1759,58 @@ def _due_lines(campaign: Path, settings: dict[str, Any]) -> list[str]:
     return [_due_line(group, action) for group, action in groups if group]
 
 
+FRAME_BEHIND = (
+    "[state] scene frame behind the play (last set {since}): at the next scene checkpoint set current_scene.title "
+    "and summary, scene_frame.ongoing_process, last_causal_beat and pending_consequences to the present"
+)
+CONTINUITY_DUE = (
+    "[continuity] audit due (r{revision}, last audit r{last}): run sh \"{launcher}\" continuity packet campaign "
+    "and launch repog:repog-continuity-auditor in the background with its JSON as the prompt; do not wait"
+)
+CONTINUITY_RUNNING = "[continuity] audit {audit} running; do not relaunch"
+CONTINUITY_OPEN = (
+    "[continuity] {count} open; the next full distill closes at least {need} (\"continuity\": "
+    "[{{\"id\",\"resolution\":\"fixed\"|\"ruled\"|\"not_a_conflict\",\"reason\"}}]); until then tell only the canon:"
+)
+CONTINUITY_ITEMS = 4
+
+
+def _continuity_lines(campaign: Path, settings: dict[str, Any], summary: dict[str, Any]) -> list[str]:
+    """The continuity audit: due, running, or the open findings with their canon, oldest first."""
+
+    lines: list[str] = []
+    running = continuity.running(campaign)
+    curator = settings.get("boundary_curator") or RUNTIME_DEFAULTS["boundary_curator"]
+    if running:
+        lines.append(CONTINUITY_RUNNING.format(audit=running))
+    elif curator != "off" and continuity.audit_due(campaign):
+        launcher = (Path(__file__).resolve().parents[1] / "scripts" / "repog.sh").as_posix()
+        lines.append(CONTINUITY_DUE.format(
+            revision=summary.get("revision") or 0, last=continuity.last_audit_revision(campaign), launcher=launcher
+        ))
+    found = continuity.open_findings(campaign)
+    if found:
+        lines.append(CONTINUITY_OPEN.format(count=len(found), need=continuity.required_closures(len(found))))
+        for item in found[:CONTINUITY_ITEMS]:
+            files = ", ".join(item["paths"][:2])
+            lines.append(_clip(f"- {item['id']} ({files}): {item['issue']} Canon: {item['canonical']}", CARD_CHARS))
+    return lines
+
+
 def _state_lines(campaign: Path, summary: dict[str, Any]) -> list[str]:
     """`[state] rev N · keys: …`: the revision the next commit expects and the keys an op can address."""
 
     revision = summary.get("revision")
     keys = list(dict.fromkeys(TOP_KEY_RE.findall(_read_md(campaign / "current_state.yaml"))))
     line = f"[state] rev {'?' if revision is None else revision}"
-    return [_clip(f"{line} · keys: {', '.join(keys)}" if keys else line, STATE_CHARS)]
+    lines = [_clip(f"{line} · keys: {', '.join(keys)}" if keys else line, STATE_CHARS)]
+    try:
+        stale = card_refresh.frame_stale(campaign)
+    except Exception:
+        stale = None
+    if stale is not None:
+        lines.append(FRAME_BEHIND.format(since=f"r{stale['since']}" if stale["since"] else "long ago"))
+    return lines
 
 
 def _mechanics_lines(campaign: Path) -> list[str]:
@@ -2042,9 +2178,24 @@ def compose(
     pcs = [tokens for tokens in (matcher.tokens(name) for name in (summary.get("player_name") or "", "PC")) if tokens]
     knowledge = _knowledge_entries(kb_sections)
     act_opened = _act_opened(campaign)
+    try:
+        behind = {item["path"]: item for item in card_refresh.due_cards(campaign)}
+    except Exception:  # the count is advisory: an unreadable log costs only its lines
+        behind = {}
+    try:
+        stale_rows = card_refresh.due_rows(campaign)
+    except Exception:
+        stale_rows = []
     blocks = [
         _guarded_block(
-            member, relation_rows=relation_rows, pcs=pcs, knowledge=knowledge, matcher=matcher, act_opened=act_opened
+            member,
+            relation_rows=relation_rows,
+            pcs=pcs,
+            knowledge=knowledge,
+            matcher=matcher,
+            act_opened=act_opened,
+            behind=behind,
+            rows=stale_rows,
         )
         for member in scope.cast
     ]
@@ -2060,6 +2211,8 @@ def compose(
     except Exception:  # the habits line is advisory: a failing reader costs only that line
         habit_lines, habit_basis = [], ""
     rendered: dict[str, list[str]] = {
+        "place": _guarded("place", lambda: _place_lines(summary, matcher, behind)),
+        "continuity": _guarded("continuity", lambda: _continuity_lines(campaign, settings, summary)),
         "limits": _guarded("limits", lambda: _minor_history_lines(scope.cast, pack)),
         "knowledge": _guarded("knowledge", lambda: _limit_lines(scope.cast, knowledge, matcher)),
         "directives": _guarded("directives", lambda: _directive_lines(campaign, summary, scope, matcher)),

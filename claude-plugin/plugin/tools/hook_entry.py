@@ -43,6 +43,11 @@ CURATOR_DENIAL = (
     "The RePoG curator may write only its one staging file under "
     "campaign/.repog-runtime/curation/; it reads everything else."
 )
+AUDITOR_AGENT = "repog-continuity-auditor"
+AUDITOR_DENIAL = (
+    "The RePoG continuity auditor may write only its one findings file under "
+    "campaign/.repog-runtime/continuity/; it reads everything else."
+)
 
 
 def _event() -> dict[str, Any]:
@@ -271,9 +276,24 @@ def session_start(event: dict[str, Any]) -> None:
                 _print_text(capsule)
 
 
+def _auditor_path(campaign: Path, path: str) -> bool:
+    """A findings file directly under campaign/.repog-runtime/continuity/, named `<id>.json`."""
+
+    import continuity
+    import repog_runtime
+
+    folder = (campaign / repog_runtime.RUNTIME_DIR / continuity.AUDIT_DIR).resolve()
+    try:
+        target = Path(path).resolve()
+    except (OSError, ValueError):
+        return False
+    return target.parent == folder and target.suffix == ".json" and bool(continuity.AUDIT_ID_RE.match(target.stem))
+
+
 def pretool(event: dict[str, Any]) -> None:
     agent_type = str(event.get("agent_type") or "")
-    if CURATOR_AGENT not in agent_type:
+    auditor = AUDITOR_AGENT in agent_type
+    if not auditor and CURATOR_AGENT not in agent_type:
         return
     allowed = False
     if event.get("tool_name") == "Write":
@@ -283,14 +303,15 @@ def pretool(event: dict[str, Any]) -> None:
         campaign = repog_runtime.find_campaign(event.get("cwd"))
         tool_input = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
         path = tool_input.get("file_path")
-        allowed = campaign is not None and isinstance(path, str) and curation.is_staging_path(campaign, path)
+        if campaign is not None and isinstance(path, str):
+            allowed = _auditor_path(campaign, path) if auditor else curation.is_staging_path(campaign, path)
     if not allowed:
         _emit(
             {
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
-                    "permissionDecisionReason": CURATOR_DENIAL,
+                    "permissionDecisionReason": AUDITOR_DENIAL if auditor else CURATOR_DENIAL,
                 }
             }
         )
