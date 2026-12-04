@@ -1,2 +1,21 @@
 # Preserve exact synthetic evaluation bytes for cross-platform hash verification.
 semantic-review/runs/** -text whitespace=cr-at-eol,-blank-at-eof
+
+# Tests read these files' bytes, so every checkout gets the same line endings
+# whatever core.autocrlf says. A blank campaign owner and its copy under
+# templates/campaign/ always share one ending. LF everywhere:
+packs/languages/*.json text eol=lf
+workflows/gm/playbooks/visuals.md text eol=lf
+campaign/directives.md text eol=lf
+templates/campaign/directives.md text eol=lf
+campaign/glossary.md text eol=lf
+templates/campaign/glossary.md text eol=lf
+# CRLF everywhere:
+campaign/rules.md text eol=crlf
+templates/campaign/rules.md text eol=crlf
+campaign/progression.md text eol=crlf
+templates/campaign/progression.md text eol=crlf
+campaign/characters/_template.md text eol=crlf
+templates/campaign/characters/_template.md text eol=crlf
+campaign/places/_template.md text eol=crlf
+templates/campaign/places/_template.md text eol=crlf
