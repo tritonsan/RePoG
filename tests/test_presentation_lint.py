@@ -38,14 +38,14 @@ SCRIPT = TOOLS / "presentation_lint.py"
 
 CLEAN = {
     "tr": (
-        "Halvar'a kapıyı kimin kilitlediğini soruyorum.",
-        "Halvar kapının önünde durdu ve sana döndü. Avludaki fenerin ışığı yüzüne vuruyordu. "
+        "Valdar'a kapıyı kimin kilitlediğini soruyorum.",
+        "Valdar kapının önünde durdu ve sana döndü. Avludaki fenerin ışığı yüzüne vuruyordu. "
         '"Bu gece kimse dışarı çıkmayacak," dedi alçak sesle. Uzaktan bir köpeğin havlaması duyuldu.',
     ),
     "en": (
-        "I head down to the cellar with Marta.",
+        "I head down to the cellar with Mirla.",
         "Cold air rises from the cellar. The stairs are slick with old rain, and somewhere below a drip "
-        'keeps time. Marta lifts her lantern higher. "Watch the fourth step," she says. "It gave way last winter."',
+        'keeps time. Mirla lifts her lantern higher. "Watch the fourth step," she says. "It gave way last winter."',
     ),
     "de": (
         "Ich frage den Schmied nach dem Schwert.",
@@ -53,7 +53,7 @@ CLEAN = {
         'schlägt die Glocke zur Mittagszeit. "Komm morgen wieder," sagt er ruhig. "Dann ist das Eisen kalt."',
     ),
 }
-PROMPT_TR = "Halvar'a kapıyı kimin kilitlediğini ve neden bu gece kimsenin çıkmadığını soruyorum."
+PROMPT_TR = "Valdar'a kapıyı kimin kilitlediğini ve neden bu gece kimsenin çıkmadığını soruyorum."
 
 KNOWLEDGE = """# Knowledge Boundaries
 
@@ -69,7 +69,7 @@ KNOWLEDGE = """# Knowledge Boundaries
 
 - Fact id: F-007
 - Status: GM-only
-- NPCs or factions who know: Edric; the Guild
+- NPCs or factions who know: Ervin; the Guild
 
 ### Ayla
 
@@ -152,7 +152,7 @@ def test_clean_reply_yields_an_empty_summary(code: str) -> None:
 
 def test_turkish_reply_flags_an_english_status_line_and_tool_description() -> None:
     texts = [
-        "Halvar kapının önünde durdu ve sana döndü, fenerin ışığı yüzüne vuruyordu.",
+        "Valdar kapının önünde durdu ve sana döndü, fenerin ışığı yüzüne vuruyordu.",
         "Saving the scene and the campaign state now.",
     ]
     result = _lint(texts, code="tr", descriptions=["Commit the durable turn to the campaign", "Sahneyi kaydet"])
@@ -168,8 +168,8 @@ def test_turkish_reply_flags_an_english_status_line_and_tool_description() -> No
 
 def test_turkish_case_endings_after_names_do_not_read_as_english() -> None:
     reply = (
-        "Edric'in kılıcı Halvar'ın elinde, Mira'nın gözü Edric'i izliyor. "
-        "Halvar'a ve Edric'e baktın, sonra Mira'ya döndün."
+        "Ervin'in kılıcı Valdar'ın elinde, Mira'nın gözü Ervin'i izliyor. "
+        "Valdar'a ve Ervin'e baktın, sonra Mira'ya döndün."
     )
     assert "out_of_language" not in _rules(_lint(reply, code="tr"))
 
@@ -178,7 +178,7 @@ def test_turkish_case_endings_after_names_do_not_read_as_english() -> None:
     "sentence",
     [
         # A title that is a Spanish function word ("ser"), twice.
-        "Turnuvanın galibi Ser Aldric Venn, Ser Tomas Hale'i ilk turda yenmişti.",
+        "Turnuvanın galibi Ser Aldric Venn, Ser Tomas Brin'i ilk turda yenmişti.",
         # Turkish "her" is a Turkish function word too, so only "an" is left for English.
         "Kervancılar yükleri almaya her an gelebilir.",
         # Two Spanish-looking words ("el", "para") in a sentence of ten.
@@ -188,7 +188,7 @@ def test_turkish_case_endings_after_names_do_not_read_as_english() -> None:
         # A short quoted foreign phrase.
         'Kapıdaki yazıda "for the king" vardı.',
         # A title that is a Spanish function word, beside a Turkish one.
-        "Ser Corwyn ve Tessa kapıda bekliyor.",
+        "Ser Calder ve Tessa kapıda bekliyor.",
         # One German-looking word ("bin", a thousand) in a short line without a Turkish letter.
         "Bin adam sabah erken yola koyuldu.",
     ],
@@ -198,7 +198,7 @@ def test_out_of_language_ignores_names_shared_words_and_short_quotes(sentence: s
 
 
 def test_out_of_language_reads_short_tool_descriptions_and_needs_a_pack() -> None:
-    result = _lint("Halvar kapıyı kapattı.", code="tr", descriptions=["Saving the scene", "Sahnenin son durumunu kaydediyorum"])
+    result = _lint("Valdar kapıyı kapattı.", code="tr", descriptions=["Saving the scene", "Sahnenin son durumunu kaydediyorum"])
     assert _rules(result)["out_of_language"]["evidence"] == ["[tool] Saving the scene"]
     german = _lint("Der Schmied nickt.", code="de", descriptions=["Speichere die Szene", "Rolling the dice"])
     assert _rules(german)["out_of_language"]["evidence"] == ["[tool] Rolling the dice"]
@@ -210,17 +210,17 @@ def test_out_of_language_reads_short_tool_descriptions_and_needs_a_pack() -> Non
 def test_out_of_language_reads_whole_status_lines_and_list_items() -> None:
     # No sentence of it reads as English (one function word among names and
     # numbers), but the line has no Turkish word or letter at all.
-    status = "Status: day 814, night. Raid party set: Marcus, Tessa, Dunstan and nine men;"
-    result = _lint("Halvar kapıyı kapattı ve avluya çıktı.\n\n" + status, code="tr")
+    status = "Status: day 431, night. Raid party set: Mathis, Tessa, Dorwick and nine men;"
+    result = _lint("Valdar kapıyı kapattı ve avluya çıktı.\n\n" + status, code="tr")
     assert _rules(result)["out_of_language"]["evidence"] == [status]
-    assert result["summary"].startswith('Last reply: 1 English line: "Status: day 814')
+    assert result["summary"].startswith('Last reply: 1 English line: "Status: day 431')
     # List items whose function words are too few for a sentence ("on" is Turkish too).
-    items = "- Watch: Marcus and Tessa on the wall\n- Ford: Dunstan, Corwyn, Ilse, Edric, Varro and the scouts"
-    listed = _lint("Avluda kimse yoktu.\n\n" + items + "\n- Nöbet: Corwyn ve Ilse kapıda", code="tr")
+    items = "- Watch: Mathis and Tessa on the wall\n- Ford: Dorwick, Calder, Ilse, Ervin, Varro and the scouts"
+    listed = _lint("Avluda kimse yoktu.\n\n" + items + "\n- Nöbet: Calder ve Ilse kapıda", code="tr")
     assert _rules(listed)["out_of_language"]["evidence"] == items.split("\n")
     # A German line in an English reply, its function words diluted by names.
     german = "Wache auf der Mauer: Anna, Jörg, Lena, Kurt, Mia, Otto, Hans und zwei Bogenschützen."
-    result = _lint("The rain has not let up. Marta checks the lantern.\n" + german, code="en")
+    result = _lint("The rain has not let up. Mirla checks the lantern.\n" + german, code="en")
     finding = _rules(result)["out_of_language"]
     assert finding["count"] == 1 and finding["evidence"][0].startswith("Wache auf der Mauer:")
     assert "1 Deutsch line" in result["summary"]
@@ -228,7 +228,7 @@ def test_out_of_language_reads_whole_status_lines_and_list_items() -> None:
 
 def test_prose_hides_ooc_blocks_and_markdown_structure_in_place() -> None:
     text = (
-        "Halvar kapıyı açtı.\n"
+        "Valdar kapıyı açtı.\n"
         "(OOC: Zar 5, başarı.)\n"
         "Avlu boştu.\n\n"
         "*(OOC: İki not var.\n\nİkincisi şu.)*\n\n"
@@ -247,7 +247,7 @@ def test_prose_hides_ooc_blocks_and_markdown_structure_in_place() -> None:
     prose = presentation_lint._prose(text)
     assert len(prose) == len(text)
     assert [line.strip() for line in prose.splitlines() if line.strip()] == [
-        "Halvar kapıyı açtı.",
+        "Valdar kapıyı açtı.",
         "Avlu boştu.",
         "Rüzgâr esti.",
         "Gece çöktü.",
@@ -267,47 +267,47 @@ def test_german_reply_flags_an_english_line_a_day_number_and_pc_speech() -> None
 
 def test_tracker_day_as_digits_and_as_a_spelled_turkish_ordinal() -> None:
     reply = (
-        "Altı yüz doksan ikinci gün sabahı avlu sessizdi. 692. gün de böyle başlamıştı; "
-        'Halvar "Kayıtta 1412 yazıyor," dedi.'
+        "Beş yüz yirmi üçüncü gün sabahı avlu sessizdi. 523. gün de böyle başlamıştı; "
+        'Valdar "Kayıtta 1412 yazıyor," dedi.'
     )
-    result = _lint(reply, code="tr", day=692, revision=1412)
+    result = _lint(reply, code="tr", day=523, revision=1412)
     finding = _rules(result)["tracker_leak"]
-    assert finding["count"] == 3  # spelled ordinal, "692. gün", the bare revision (in speech too)
-    assert "Altı yüz doksan ikinci gün" in finding["evidence"][0] and "692. gün" in finding["evidence"][1]
-    assert 'tracker number in prose: "Altı yüz doksan ikinci gün"' in result["summary"]
+    assert finding["count"] == 3  # spelled ordinal, "523. gün", the bare revision (in speech too)
+    assert "Beş yüz yirmi üçüncü gün" in finding["evidence"][0] and "523. gün" in finding["evidence"][1]
+    assert 'tracker number in prose: "Beş yüz yirmi üçüncü gün"' in result["summary"]
 
 
 def test_ordinary_numbers_are_not_tracker_leaks() -> None:
     # Small counts that happen to equal the day or revision are coincidences.
     result = _lint("Kapıda 3 muhafız, avluda 12 at bekliyordu ve avlu sessizdi.", code="tr", day=3, revision=12)
     assert "tracker_leak" not in _rules(result)
-    # A large value inside a longer number ("1.692 gümüş") is not the day either.
-    result = _lint("Kesende 1.692 gümüş ve 692,5 okka tuz vardı.", code="tr", day=692, revision=692)
+    # A large value inside a longer number ("1.523 gümüş") is not the day either.
+    result = _lint("Kesende 1.523 gümüş ve 523,5 okka tuz vardı.", code="tr", day=523, revision=523)
     assert "tracker_leak" not in _rules(result)
-    result = _lint("You count 1,692 coins and 12 arrows.", code="en", day=692, revision=12)
+    result = _lint("You count 1,523 coins and 12 arrows.", code="en", day=523, revision=12)
     assert "tracker_leak" not in _rules(result)
 
 
 def test_tracker_numbers_in_an_ooc_plan_are_not_prose() -> None:
     reply = (
         "(OOC) Atlama taslağı aşağıda; onaylarsan kaydederim.\n\n"
-        "## Gün 692 → 735\n\n"
-        "- 700. gün: Tobin yola çıkıyor.\n"
-        "| 710. gün | Kervan gelir |\n\n"
-        "Yedi yüz yirminci gün civarında ilk kar düşüyor.\n\n"
+        "## Gün 523 → 566\n\n"
+        "- 531. gün: Tavin yola çıkıyor.\n"
+        "| 541. gün | Kervan gelir |\n\n"
+        "Beş yüz ellinci gün civarında ilk kar düşüyor.\n\n"
         "---\n\n"
-        "Kış erken geldi. Doksan ikinci gün sabahı avlu sessizdi."
+        "Kış erken geldi. Yetmiş ikinci gün sabahı avlu sessizdi."
     )
-    finding = _rules(_lint(reply, code="tr", day=692))["tracker_leak"]
-    assert finding["count"] == 1 and "Doksan ikinci gün" in finding["evidence"][0]
+    finding = _rules(_lint(reply, code="tr", day=523))["tracker_leak"]
+    assert finding["count"] == 1 and "Yetmiş ikinci gün" in finding["evidence"][0]
 
-    note = "*(OOC: Haklısın, \"doksan ikinci gün\" benim kayıt numaram.)*\n\nHalvar kapıyı açtı."
-    assert "tracker_leak" not in _rules(_lint(note, code="tr", day=92))
+    note = "*(OOC: Haklısın, \"yetmiş ikinci gün\" benim kayıt numaram.)*\n\nValdar kapıyı açtı."
+    assert "tracker_leak" not in _rules(_lint(note, code="tr", day=72))
 
 
 def test_avoid_phrase_over_its_cap_counts_whole_words_only() -> None:
     # "bir an" has a rolling cap of three in the last ten replies; this reply alone holds four.
-    reply = "Bir an durdu. Halvar bir an sana baktı, sonra BİR AN daha bekledi, bir an da. Bir anahtar çıkardı."
+    reply = "Bir an durdu. Valdar bir an sana baktı, sonra BİR AN daha bekledi, bir an da. Bir anahtar çıkardı."
     result = _lint(reply, code="tr")
     assert _rules(result)["avoid_phrase"] == {
         "rule": "avoid_phrase",
@@ -342,17 +342,17 @@ def test_quote_spans_pair_openers_with_their_closers_on_one_line() -> None:
 
 def test_dash_dialogue_lines_are_speech_up_to_an_attached_tag() -> None:
     text = (
-        "—¿Qué? —preguntó Marta—. Nada.\n"
+        "—¿Qué? —preguntó Mirla—. Nada.\n"
         "  — On adam dedin, der.\n"
         "1. – Evet, dedi.\n"
         "*— Kim var orada?*\n"
-        "Halvar durdu — bekledi.\n"
+        "Valdar durdu — bekledi.\n"
         "— 10–12 kişi — belki on beş.\n"
-        'Halvar "Dur," dedi.'
+        'Valdar "Dur," dedi.'
     )
     spans = presentation_lint._speech_spans(text)
     assert [text[start:end] for start, end in spans] == [
-        "—¿Qué? ",  # the tag "—preguntó Marta" is narration; its closing dash resumes the speech
+        "—¿Qué? ",  # the tag "—preguntó Mirla" is narration; its closing dash resumes the speech
         "—. Nada.",
         "— On adam dedin, der.",  # a tag after a comma stays inside the speech
         "– Evet, dedi.",
@@ -370,7 +370,7 @@ def test_a_pathological_reply_stays_fast() -> None:
 
 def test_campaign_avoid_phrases_default_to_a_cap_of_zero() -> None:
     avoid = ["smiled thinly", {"phrase": "lantern hissed", "max_per_reply": 1}]
-    result = _lint("The lantern hissed. Marta smiled thinly.", code="en", avoid_phrases=avoid)
+    result = _lint("The lantern hissed. Mirla smiled thinly.", code="en", avoid_phrases=avoid)
     assert _rules(result)["avoid_phrase"] == {"rule": "avoid_phrase", "count": 1, "evidence": ['"smiled thinly" x1 (cap 0)']}
 
 
@@ -379,9 +379,9 @@ def test_campaign_avoid_phrases_default_to_a_cap_of_zero() -> None:
     [
         (  # the Player's line repeated as the opening quote
             "tr",
-            '"Farkındayım, Tobin. Önemli değil." diyorum.',
-            '"Farkındayım, Tobin. Önemli değil." Tobin başını eğdi ve tezgâhın altına bir şey sakladı.',
-            '"Farkındayım, Tobin. Önemli değil."',
+            '"Farkındayım, Tavin. Önemli değil." diyorum.',
+            '"Farkındayım, Tavin. Önemli değil." Tavin başını eğdi ve tezgâhın altına bir şey sakladı.',
+            '"Farkındayım, Tavin. Önemli değil."',
         ),
         (  # the quote corrected and re-punctuated, a case ending added
             "tr",
@@ -391,9 +391,9 @@ def test_campaign_avoid_phrases_default_to_a_cap_of_zero() -> None:
         ),
         (  # the action restated with the person ending swapped
             "tr",
-            "Halvar'a kapıyı kimin kilitlediğini soruyorum.",
-            "Halvar'a kapıyı kimin kilitlediğini soruyorsun. Halvar omuz silkti, anahtarı göstermedi.",
-            "Halvar'a kapıyı kimin kilitlediğini soruyorsun",
+            "Valdar'a kapıyı kimin kilitlediğini soruyorum.",
+            "Valdar'a kapıyı kimin kilitlediğini soruyorsun. Valdar omuz silkti, anahtarı göstermedi.",
+            "Valdar'a kapıyı kimin kilitlediğini soruyorsun",
         ),
         (
             "en",
@@ -403,8 +403,8 @@ def test_campaign_avoid_phrases_default_to_a_cap_of_zero() -> None:
         ),
         (
             "en",
-            '"We leave at dawn, all of us," I tell Marta.',
-            '"We leave at dawn, all of us." Marta does not argue. She starts packing the salt fish.',
+            '"We leave at dawn, all of us," I tell Mirla.',
+            '"We leave at dawn, all of us." Mirla does not argue. She starts packing the salt fish.',
             '"We leave at dawn, all of us."',
         ),
         (
@@ -420,12 +420,12 @@ def test_campaign_avoid_phrases_default_to_a_cap_of_zero() -> None:
             "„Ich komme morgen wieder.“",
         ),
         # Three quoted words: too short for a run, still the Player's line.
-        ("tr", '"Gidelim hemen buradan" diyorum.', '"Gidelim hemen buradan." Halvar atını çevirdi.', '"Gidelim hemen buradan."'),
-        ("en", '"Not tonight, Marta," I say.', '"Not tonight, Marta." She shrugs and goes back to her loom.', '"Not tonight, Marta."'),
+        ("tr", '"Gidelim hemen buradan" diyorum.', '"Gidelim hemen buradan." Valdar atını çevirdi.', '"Gidelim hemen buradan."'),
+        ("en", '"Not tonight, Mirla," I say.', '"Not tonight, Mirla." She shrugs and goes back to her loom.', '"Not tonight, Mirla."'),
         ("de", '"Nicht heute Nacht", sage ich.', "„Nicht heute Nacht.“ Der Schmied zuckt mit den Schultern.", "„Nicht heute Nacht.“"),
         # Dash dialogue is spoken, as quotes are, on either side.
-        ("es", "—Vámonos de aquí —le digo a Marta.", "—Vámonos de aquí.\n\nMarta no discute y recoge la linterna.", "—Vámonos de aquí."),
-        ("tr", "— Gidelim hemen buradan, diyorum.", "— Gidelim hemen buradan.\n\nHalvar atını çevirdi.", "— Gidelim hemen buradan."),
+        ("es", "—Vámonos de aquí —le digo a Mirla.", "—Vámonos de aquí.\n\nMirla no discute y recoge la linterna.", "—Vámonos de aquí."),
+        ("tr", "— Gidelim hemen buradan, diyorum.", "— Gidelim hemen buradan.\n\nValdar atını çevirdi.", "— Gidelim hemen buradan."),
     ],
 )
 def test_restatement_flags_an_opening_that_echoes_the_players_words(code: str, prompt: str, reply: str, echo: str) -> None:
@@ -449,8 +449,8 @@ def test_restatement_flags_an_opening_that_echoes_the_players_words(code: str, p
         ),
         (
             "en",
-            "I ask Marta about the missing courier and the letter he carried.",
-            'Marta sets down her cup. "The courier? He left before dawn, and he took nothing with him '
+            "I ask Mirla about the missing courier and the letter he carried.",
+            'Mirla sets down her cup. "The courier? He left before dawn, and he took nothing with him '
             'but that letter." She looks at the cold hearth.',
         ),
         (  # a shared multi-word name is not an echo
@@ -471,7 +471,7 @@ def test_restatement_flags_an_opening_that_echoes_the_players_words(code: str, p
         (
             "tr",
             '"Kapıyı kim kilitledi?" diye soruyorum.',
-            '"Kapıyı kim kilitledi, öyle mi?" Halvar güldü. "Sen kilitledin."',
+            '"Kapıyı kim kilitledi, öyle mi?" Valdar güldü. "Sen kilitledin."',
         ),
     ],
 )
@@ -480,18 +480,18 @@ def test_restatement_ignores_topical_overlap(code: str, prompt: str, reply: str)
 
 
 def test_restatement_reads_the_opening_of_the_prose_only() -> None:
-    prompt = "Halvar'a kapıyı kimin kilitlediğini soruyorum."
-    after_ooc = "(OOC) Zar gerekmedi.\n\n---\n\nHalvar'a kapıyı kimin kilitlediğini soruyorsun. Halvar susuyor."
+    prompt = "Valdar'a kapıyı kimin kilitlediğini soruyorum."
+    after_ooc = "(OOC) Zar gerekmedi.\n\n---\n\nValdar'a kapıyı kimin kilitlediğini soruyorsun. Valdar susuyor."
     assert _rules(_lint(after_ooc, code="tr", prompt=prompt))["restatement"]["count"] == 1
-    only_ooc = "(OOC) Halvar'a kapıyı kimin kilitlediğini sorduğunu not ettim; zar gerekmedi."
+    only_ooc = "(OOC) Valdar'a kapıyı kimin kilitlediğini sorduğunu not ettim; zar gerekmedi."
     assert "restatement" not in _rules(_lint(only_ooc, code="tr", prompt=prompt))
-    late = "Avlu sessizdi. " * 25 + "Halvar'a kapıyı kimin kilitlediğini soruyorsun."
+    late = "Avlu sessizdi. " * 25 + "Valdar'a kapıyı kimin kilitlediğini soruyorsun."
     assert "restatement" not in _rules(_lint(late, code="tr", prompt=prompt))
 
 
 def test_protected_name_leak_versus_a_revealed_name() -> None:
     names = [
-        {"name": "Kül Varisi", "holders": ["Edric"], "status": "GM-only", "fact_id": "F-007"},
+        {"name": "Kül Varisi", "holders": ["Ervin"], "status": "GM-only", "fact_id": "F-007"},
         {"name": "Ayla", "holders": [], "status": "revealed", "fact_id": "F-002"},
     ]
     leak = _lint("Kül Varisi'nin adı fısıltıyla geçti. Ayla kapıda bekliyordu.", code="tr", protected_names=names)
@@ -509,11 +509,11 @@ def test_protected_name_leak_versus_a_revealed_name() -> None:
 
 def test_repetition_across_recent_replies() -> None:
     earlier = [
-        "Halvar kapıyı kapattı. Gözlerini senden ayırmadı ve elini kılıcının kabzasına koydu.",
-        "Avluda rüzgar esiyordu. Edric gözlerini senden ayırmadı, sonra elini kılıcının kabzasına koydu.",
+        "Valdar kapıyı kapattı. Gözlerini senden ayırmadı ve elini kılıcının kabzasına koydu.",
+        "Avluda rüzgar esiyordu. Ervin gözlerini senden ayırmadı, sonra elini kılıcının kabzasına koydu.",
         "Ayla güldü ve uzaklaştı. Kapı gıcırdadı.",
     ]
-    current = "Edric yine gözlerini senden ayırmadı. Bir süre sonra elini kılıcının kabzasına koydu ve bekledi."
+    current = "Ervin yine gözlerini senden ayırmadı. Bir süre sonra elini kılıcının kabzasına koydu ve bekledi."
     result = _lint(current, code="tr", history=_history(earlier, "tr"))
     finding = _rules(result)["repetition"]
     assert finding["count"] == 2
@@ -531,7 +531,7 @@ def test_repetition_across_recent_replies() -> None:
     [
         (
             "en",
-            ["The lamp guttered low. Marta waited by the door.", "Rain on the roof; the lamp guttered low again."],
+            ["The lamp guttered low. Mirla waited by the door.", "Rain on the roof; the lamp guttered low again."],
             "Somewhere above, the lamp guttered low as the wind rose.",
             "the lamp guttered low",
         ),
@@ -609,23 +609,23 @@ def test_negated_descriptions_count_from_two_and_skip_quoted_speech() -> None:
 
 
 def test_calque_reports_the_better_form() -> None:
-    result = _lint("Halvar'ın sesi düzdü. Kapıya yürüdü.", code="tr")
+    result = _lint("Valdar'ın sesi düzdü. Kapıya yürüdü.", code="tr")
     assert _rules(result)["calque"]["evidence"] == ['"sesi düzdü" -> "sakin, tekdüze bir sesle konuştu"']
     assert 'calque "sesi düzdü"' in result["summary"]
 
 
 def test_meta_leak_paths_code_identifiers_and_backend_words_outside_quotes() -> None:
     reply = (
-        "I updated `campaign/characters/halvar.md` and bumped the revision. The durable_turns_since_distill "
-        'counter is fine. "We must commit to the climb," Marta says. See tools/rpg_state.py.'
+        "I updated `campaign/characters/valdar.md` and bumped the revision. The durable_turns_since_distill "
+        'counter is fine. "We must commit to the climb," Mirla says. See tools/rpg_state.py.'
     )
     result = _lint(reply, code="en")
     finding = _rules(result)["meta_leak"]
     # The code span, the identifier, and the path. In English play "revision" and
     # "commit" are ordinary words; only the pack's backend collocations count.
     assert finding["count"] == 3
-    assert 'backend terms shown: "campaign/characters/halvar.md"' in result["summary"]
-    assert "meta_leak" not in _rules(_lint('"We must commit to the climb," Marta says.', code="en"))
+    assert 'backend terms shown: "campaign/characters/valdar.md"' in result["summary"]
+    assert "meta_leak" not in _rules(_lint('"We must commit to the climb," Mirla says.', code="en"))
     assert "meta_leak" not in _rules(_lint("The smith's helper would not commit to her persistence.", code="en"))
     assert _rules(_lint("The durable commit went through; the session log is updated.", code="en"))["meta_leak"]["count"] == 2
 
@@ -635,12 +635,12 @@ def test_meta_leak_paths_code_identifiers_and_backend_words_outside_quotes() -> 
 
 def test_pc_authoring_in_narration_but_not_in_quoted_speech() -> None:
     assert _rules(_lint("Sen de başını salladın ve kapıya yürüdün.", code="tr"))["pc_authoring"]["count"] == 1
-    assert "pc_authoring" not in _rules(_lint('"Sen dedin ki gidelim," diye hatırlattı Halvar.', code="tr"))
+    assert "pc_authoring" not in _rules(_lint('"Sen dedin ki gidelim," diye hatırlattı Valdar.', code="tr"))
     assert _rules(_lint("You nod and step through the gate.", code="en"))["pc_authoring"]["count"] == 1
     # The evidence shows the reply as written, quoted words included.
-    finding = _rules(_lint('"Olur," dedin. Halvar güldü.', code="tr"))["pc_authoring"]
-    assert finding["evidence"] == ['"Olur," dedin. Halvar güldü.']
-    assert "pc_authoring" not in _rules(_lint("*(OOC: Bunu sen dedin, ben not ettim.)*\n\nHalvar güldü.", code="tr"))
+    finding = _rules(_lint('"Olur," dedin. Valdar güldü.', code="tr"))["pc_authoring"]
+    assert finding["evidence"] == ['"Olur," dedin. Valdar güldü.']
+    assert "pc_authoring" not in _rules(_lint("*(OOC: Bunu sen dedin, ben not ettim.)*\n\nValdar güldü.", code="tr"))
 
 
 @pytest.mark.parametrize(
@@ -648,13 +648,13 @@ def test_pc_authoring_in_narration_but_not_in_quoted_speech() -> None:
     [
         (  # the tag follows a comma, so the whole line is speech
             "tr",
-            "Halvar kapıyı kapattı ve sana döndü.\n\n"
+            "Valdar kapıyı kapattı ve sana döndü.\n\n"
             "— On adam dedin, der. Ne korktu ne de kaçtı. Bakmıyordu ama her şeyi görüyordu.",
         ),
         (  # the tag hangs on a dash ("—le reprochó"), and the closing dash resumes the speech
             "es",
-            "Marta dejó la lámpara sobre la mesa.\n\n"
-            "—Ayer dijiste que vendrías —le reprochó Marta—. No era miedo, sino rabia. Ni tú ni yo lo sabíamos.\n"
+            "Mirla dejó la lámpara sobre la mesa.\n\n"
+            "—Ayer dijiste que vendrías —le reprochó Mirla—. No era miedo, sino rabia. Ni tú ni yo lo sabíamos.\n"
             "—¿Qué? —preguntó el guardia.",
         ),
         (
@@ -675,12 +675,12 @@ def test_dash_dialogue_is_speech_for_the_narration_rules(code: str, reply: str) 
 
 def test_a_dash_tag_is_narration_and_a_mid_sentence_dash_is_not_speech() -> None:
     # Spanish hangs the narrator's tag on a dash; this one writes the player character's words.
-    tag = _rules(_lint("—Vamos —dices, y Marta toma la linterna.", code="es"))["pc_authoring"]
-    assert tag["evidence"] == ["—Vamos —dices, y Marta toma la linterna."]
+    tag = _rules(_lint("—Vamos —dices, y Mirla toma la linterna.", code="es"))["pc_authoring"]
+    assert tag["evidence"] == ["—Vamos —dices, y Mirla toma la linterna."]
     # A dash inside a narrated sentence is punctuation, not dialogue.
     for code, reply in (
-        ("tr", "Halvar kapıyı açtı — sen de başını salladın ve içeri girdin."),
-        ("es", "Marta abrió la puerta —sin una palabra— y asientes despacio."),
+        ("tr", "Valdar kapıyı açtı — sen de başını salladın ve içeri girdin."),
+        ("es", "Mirla abrió la puerta —sin una palabra— y asientes despacio."),
         ("fr", "Il ouvrit la porte – lentement – et tu hoches la tête."),
     ):
         assert _rules(_lint(reply, code=code))["pc_authoring"]["count"] == 1
@@ -705,12 +705,12 @@ def test_summary_stays_within_its_limit() -> None:
 
     reply = (
         "Bir an durdu, bir an bekledi, bir an daha baktı. Sesi düzdü ve yüzünde hiçbir şey yoktu. "
-        "Doksan ikinci gün sabahı `campaign/characters/halvar_usta_notu.md` güncellendi; revizyon tamam. "
+        "Yetmiş ikinci gün sabahı `campaign/characters/valdar_usta_notu.md` güncellendi; revizyon tamam. "
         "Sen de başını salladın. Sesi titremiyordu. Bakmıyordu, ama biliyordu. Kül Varisi geldi. "
         "Saving the scene and the campaign state now, then updating every file."
     )
     names = [{"name": "Kül Varisi", "holders": [], "status": "GM-only", "fact_id": "F-007"}]
-    result = _lint(reply, code="tr", day=92, protected_names=names, descriptions=["Commit the durable turn now"])
+    result = _lint(reply, code="tr", day=72, protected_names=names, descriptions=["Commit the durable turn now"])
     assert len(result["findings"]) >= 8
     assert len(result["summary"]) <= SUMMARY_MAX
     assert result["summary"].startswith("Last reply: 1 protected name in the reply (F-007")
@@ -725,8 +725,8 @@ def test_summary_stays_within_its_limit() -> None:
 
 def test_protected_names_parse_entries_and_skip_the_placeholder() -> None:
     assert protected_names(KNOWLEDGE) == [
-        {"name": "Kül Varisi", "holders": ["Edric", "the Guild"], "status": "GM-only", "fact_id": "F-007"},
-        {"name": "Ashen Heir", "holders": ["Edric", "the Guild"], "status": "GM-only", "fact_id": "F-007"},
+        {"name": "Kül Varisi", "holders": ["Ervin", "the Guild"], "status": "GM-only", "fact_id": "F-007"},
+        {"name": "Ashen Heir", "holders": ["Ervin", "the Guild"], "status": "GM-only", "fact_id": "F-007"},
         {"name": "Ayla", "holders": [], "status": "revealed at revision 12", "fact_id": "F-002"},
     ]
     assert protected_names((TEMPLATES / "knowledge_boundaries.md").read_text(encoding="utf-8")) == []
@@ -755,8 +755,8 @@ def test_campaign_avoid_phrases_from_style_state_and_profile(campaign: Path) -> 
 
 def test_resolve_language_prefers_the_setting_then_prompts_then_the_reply() -> None:
     assert resolve_language("tr-TR", "Hello there", [], "") == ("tr", "setting", None)
-    assert resolve_language("auto", "Evet.", [], "Halvar başını kaldırdı.") == ("", "none", None)
-    earlier = [{"prompt_sample": "Kapıyı açıp avluya çıkıyorum ve Halvar'ı arıyorum."}] * 3
+    assert resolve_language("auto", "Evet.", [], "Valdar başını kaldırdı.") == ("", "none", None)
+    earlier = [{"prompt_sample": "Kapıyı açıp avluya çıkıyorum ve Valdar'ı arıyorum."}] * 3
     code, source, confidence = resolve_language("auto", "Evet.", earlier, "")
     assert (code, source) == ("tr", "prompts") and confidence and confidence > 0
     code, source, _ = resolve_language("auto", "Ok.", [], "The smith set down his hammer and looked at you for a long time.")
@@ -821,7 +821,7 @@ def test_run_hook_lints_the_turn_and_stores_the_record(campaign: Path, tmp_path:
                 _user("Önceki istem.", "u-0"),
                 _assistant(_text("Önceki cevap.")),
                 _user(PROMPT_TR, "u-1"),
-                _assistant(_text("Halvar başka bir şey demedi."), _tool("Commit the durable turn to the campaign")),
+                _assistant(_text("Valdar başka bir şey demedi."), _tool("Commit the durable turn to the campaign")),
                 _tool_result(),
                 _assistant(_text("Avlu sessizdi ve fenerin ışığı titriyordu; bir an kimse konuşmadı.")),
             ]
@@ -847,7 +847,7 @@ def test_run_hook_lints_the_turn_and_stores_the_record(campaign: Path, tmp_path:
 
 
 def test_run_hook_does_not_count_the_final_message_twice(campaign: Path, tmp_path: Path) -> None:
-    reply = "Halvar başka bir şey demedi. Ayla cevabını bekliyor."
+    reply = "Valdar başka bir şey demedi. Ayla cevabını bekliyor."
     transcript = tmp_path / "session.jsonl"
     transcript.write_bytes(_transcript_bytes([_user(PROMPT_TR, "u-1"), _assistant(_text(reply))]))
     record = run_hook(_event(tmp_path, transcript, last_assistant_message="  " + reply + "\n"))
@@ -855,7 +855,7 @@ def test_run_hook_does_not_count_the_final_message_twice(campaign: Path, tmp_pat
 
 
 def test_a_repeated_stop_for_one_prompt_neither_duplicates_nor_matches_itself(campaign: Path, tmp_path: Path) -> None:
-    reply = "Edric gözlerini senden ayırmadı ve elini kılıcının kabzasına koydu."
+    reply = "Ervin gözlerini senden ayırmadı ve elini kılıcının kabzasına koydu."
     transcript = tmp_path / "session.jsonl"
     transcript.write_bytes(_transcript_bytes([_user(PROMPT_TR, "u-1"), _assistant(_text(reply))]))
     for _ in range(3):
@@ -866,13 +866,13 @@ def test_a_repeated_stop_for_one_prompt_neither_duplicates_nor_matches_itself(ca
 
 
 def test_auto_language_uses_earlier_prompts_from_history(campaign: Path, tmp_path: Path) -> None:
-    sample = "Kapıyı açıp avluya çıkıyorum ve Halvar'ı arıyorum."
+    sample = "Kapıyı açıp avluya çıkıyorum ve Valdar'ı arıyorum."
     _write_jsonl(
         _runtime(campaign) / LINT_HISTORY,
         [{"prompt_uuid": f"p{index}", "prompt_sample": sample, "fingerprint": [], "trigrams": []} for index in range(3)],
     )
     transcript = tmp_path / "session.jsonl"
-    transcript.write_bytes(_transcript_bytes([_user("Evet.", "u-9"), _assistant(_text("Halvar başını kaldırdı."))]))
+    transcript.write_bytes(_transcript_bytes([_user("Evet.", "u-9"), _assistant(_text("Valdar başını kaldırdı."))]))
     record = run_hook(_event(tmp_path, transcript))
     assert record is not None and record["language"] == "tr" and record["language_source"] == "prompts"
 
@@ -942,7 +942,7 @@ def test_run_hook_is_fast_on_a_large_transcript(campaign: Path, tmp_path: Path) 
             stream.write(tail)
         assert transcript.stat().st_size > 120 * 1_048_576
         started = time.perf_counter()
-        record = run_hook(_event(tmp_path, transcript, last_assistant_message="Halvar kapıyı kapattı."))
+        record = run_hook(_event(tmp_path, transcript, last_assistant_message="Valdar kapıyı kapattı."))
         elapsed = time.perf_counter() - started
     finally:
         transcript.unlink()
@@ -964,7 +964,7 @@ def _cli(*args: str, stdin: bytes = b"", cwd: Path) -> subprocess.CompletedProce
 
 def test_cli_hook_reads_stdin_with_a_bom_and_prints_nothing(campaign: Path, tmp_path: Path) -> None:
     transcript = tmp_path / "session.jsonl"
-    reply = "Halvar başka bir şey demedi. Ayla cevabını bekliyor."
+    reply = "Valdar başka bir şey demedi. Ayla cevabını bekliyor."
     transcript.write_bytes(_transcript_bytes([_user(PROMPT_TR, "u-1"), _assistant(_text(reply))]))
     event = json.dumps(_event(tmp_path, transcript), ensure_ascii=False).encode("utf-8")
     completed = _cli("hook", stdin=b"\xef\xbb\xbf" + event, cwd=tmp_path / "work")

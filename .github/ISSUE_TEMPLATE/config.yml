@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Contributing guide
+    url: https://github.com/tritonsan/RePoG/blob/main/CONTRIBUTING.md
+    about: How to set up, what to work on, and the ground rules.

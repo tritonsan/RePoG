@@ -18,7 +18,7 @@ import owner_ops
 AGENT_FILE = Path(__file__).resolve().parents[1] / "plugin" / "agents" / "repog-curator.md"
 
 STACKED_NOTE = (
-    "# Edric\n\n- Tier: T2\n\n## Agency Card\n\n- Voice rhythm: clipped.\n\n"
+    "# Ervin\n\n- Tier: T2\n\n## Agency Card\n\n- Voice rhythm: clipped.\n\n"
     "## Current State (day 22)\n\nGuarding the mill. Only Ilse knows he limps.\n\n"
     "## Current State (day 72)\n\nBack in town; the mill burned.\n"
 )
@@ -257,7 +257,7 @@ def test_mutation_count_is_capped(campaign: Path) -> None:
         (".repog-runtime/notes.md", "hidden or runtime folder"),
         (".repog-runtime/curation/other.md", "hidden or runtime folder"),
         (".repog-transactions/journal.md", "hidden or runtime folder"),
-        ("characters/.hidden/edric.md", "hidden or runtime folder"),
+        ("characters/.hidden/ervin.md", "hidden or runtime folder"),
         ("current_state.yaml", "must be a Markdown note"),
         ("mechanics_state.json", "must be a Markdown note"),
         ("play_profile.yaml", "must be a Markdown note"),
@@ -421,13 +421,13 @@ def test_list_staged_returns_waiting_json_files_oldest_first(campaign: Path) -> 
 
 
 def test_staging_path_and_guard(campaign: Path) -> None:
-    path = curation.staging_path(campaign, "r4-edric")
-    assert path == campaign / ".repog-runtime" / "curation" / "r4-edric.json"
+    path = curation.staging_path(campaign, "r4-ervin")
+    assert path == campaign / ".repog-runtime" / "curation" / "r4-ervin.json"
     assert curation.is_staging_path(campaign, path)
     assert curation.is_staging_path(campaign, str(path))
     folder = curation.curation_dir(campaign)
-    assert not curation.is_staging_path(campaign, folder / "applied" / "r4-edric.json")
-    assert not curation.is_staging_path(campaign, folder / "r4-edric.md")
+    assert not curation.is_staging_path(campaign, folder / "applied" / "r4-ervin.json")
+    assert not curation.is_staging_path(campaign, folder / "r4-ervin.md")
     assert not curation.is_staging_path(campaign, folder / "bad id.json")
     assert not curation.is_staging_path(campaign, campaign / "characters" / "witness.md")
     assert not curation.is_staging_path(campaign, campaign / ".repog-runtime" / "lint_last.json")
@@ -439,6 +439,27 @@ def test_staging_path_rejects_a_bad_id(campaign: Path) -> None:
     with pytest.raises(curation.CurationError) as caught:
         curation.staging_path(campaign, "../../characters/witness")
     assert caught.value.category == "input_invalid"
+
+
+def test_the_run_record_is_reserved_in_every_spelling(campaign: Path) -> None:
+    # A case-insensitive volume opens last_result.json under each of these
+    # names, and on macOS resolve() keeps the name as written.
+    folder = curation.curation_dir(campaign)
+    for name in ("Last_Result", "LAST_RESULT"):
+        assert not curation.is_staging_path(campaign, folder / f"{name}.json")
+        with pytest.raises(curation.CurationError) as caught:
+            curation.staging_path(campaign, name)
+        assert caught.value.category == "input_invalid" and "reserved" in str(caught.value)
+    # A record spelled another way is no proposal, and the guard still refuses it.
+    _write(folder / "Last_Result.json", "{}")
+    assert curation.list_staged(campaign) == []
+    assert not curation.is_staging_path(campaign, folder / "Last_Result.json")
+    # Nor does an issued packet under that name count.
+    _write(
+        campaign / ".repog-runtime" / "curation_issued.json",
+        json.dumps({"packets": [{"curation_id": "Last_Result", "issued_ns": time.time_ns(), "base_hashes": {}}]}),
+    )
+    assert curation.issued_packets(campaign) == []
 
 
 @pytest.mark.parametrize("outcome", ["applied", "rejected"])
@@ -523,10 +544,10 @@ DIRECTIVES = (
     "# Directives\n\nPlayer and OOC rules that constrain play.\n\n"
     "| Id | Scope | Directive | Source | Status |\n| --- | --- | --- | --- | --- |\n"
     "<!-- | D-000 | global | Example only. | template | active | -->\n"
-    "| D-001 | global | Edric never speaks of the war. | OOC r12 | active |\n"
+    "| D-001 | global | Ervin never speaks of the war. | OOC r12 | active |\n"
     "<!--\n| D-900 | global | Multi-line example. | template | active |\n-->\n"
-    "| D-002 | entity:Edric | Old rule. | OOC r3 | retired |\n"
-    "| D-003 | entity:Edric | Edric calls Mira \"girl\". | OOC r14 | Active |\n"
+    "| D-002 | entity:Ervin | Old rule. | OOC r3 | retired |\n"
+    "| D-003 | entity:Ervin | Ervin calls Mira \"girl\". | OOC r14 | Active |\n"
 )
 
 
@@ -549,8 +570,8 @@ def test_build_packet(campaign: Path) -> None:
     assert packet["campaign"] == str(campaign.resolve())
     assert packet["language"] == "auto"
     assert packet["directives"] == [
-        {"id": "D-001", "scope": "global", "directive": "Edric never speaks of the war."},
-        {"id": "D-003", "scope": "entity:Edric", "directive": "Edric calls Mira \"girl\"."},
+        {"id": "D-001", "scope": "global", "directive": "Ervin never speaks of the war."},
+        {"id": "D-003", "scope": "entity:Ervin", "directive": "Ervin calls Mira \"girl\"."},
     ]
     # The packet only reads: no runtime folder, no staging file.
     assert not (campaign / ".repog-runtime").exists()
@@ -611,14 +632,14 @@ def _fold_ops() -> list[dict[str, Any]]:
 
 
 def test_staged_fold_applies_when_fresh_and_is_refused_when_stale(campaign: Path) -> None:
-    note = _write(campaign / "characters" / "edric.md", STACKED_NOTE)
-    packet = curation.build_packet(campaign, [("characters/edric.md", "stacked_sections")])
+    note = _write(campaign / "characters" / "ervin.md", STACKED_NOTE)
+    packet = curation.build_packet(campaign, [("characters/ervin.md", "stacked_sections")])
     payload = {
         "curation_id": packet["curation_id"],
         "base_revision": packet["base_revision"],
         "reason": "fold stacked current-state layers",
-        "base_hashes": {"characters/edric.md": packet["base_hashes"]["characters/edric.md"]},
-        "mutations": [{"path": "characters/edric.md", "ops": _fold_ops()}],
+        "base_hashes": {"characters/ervin.md": packet["base_hashes"]["characters/ervin.md"]},
+        "mutations": [{"path": "characters/ervin.md", "ops": _fold_ops()}],
     }
     staged = Path(packet["staging_path"])
     staged.parent.mkdir(parents=True, exist_ok=True)
@@ -641,13 +662,13 @@ def test_staged_fold_applies_when_fresh_and_is_refused_when_stale(campaign: Path
     )
     assert owner_ops.stacked_headings(result, minimum=2) == []
     headings = re.findall(r"(?m)^#+ .+$", result)
-    assert headings == ["# Edric", "## Core", "## Agency Card", "## Now", "## History"]
+    assert headings == ["# Ervin", "## Core", "## Agency Card", "## Now", "## History"]
     assert "Only Ilse knows he limps." in result
 
     # A durable commit lands on the note before the writer gets to the proposal.
-    note.write_bytes(note.read_bytes() + b"\nEdric left town at dawn.\n")
+    note.write_bytes(note.read_bytes() + b"\nErvin left town at dawn.\n")
     fresh, stale = curation.split_by_freshness(campaign, curation.read_staged(staged))
-    assert fresh == [] and stale == ["characters/edric.md"]
+    assert fresh == [] and stale == ["characters/ervin.md"]
     rejected = curation.move_processed(staged, "rejected")
     assert rejected.parent.name == "rejected" and curation.list_staged(campaign) == []
 
@@ -875,6 +896,16 @@ def test_case_variant_must_use_the_files_own_spelling(campaign: Path) -> None:
     payload = _payload(campaign)
     payload["mutations"].append({"path": "Characters/Witness.md", "ops": [{"op": "append", "text": "x"}]})
     assert any("own spelling" in error for error in curation.validate_staged(campaign, payload))
+
+
+def test_listed_spelling_names_each_part_as_its_folder_lists_it(campaign: Path) -> None:
+    # resolve() keeps the written case on macOS; the folder listing does not.
+    if not (campaign / "Characters" / "Witness.md").exists():
+        pytest.skip("case-sensitive file system: the variant names a different, missing file")
+    root = campaign.resolve()
+    assert curation._listed_spelling(root, Path("Characters/Witness.md")) == Path("characters/witness.md")
+    # A file that does not exist yet keeps the spelling it was given.
+    assert curation._listed_spelling(root, Path("Characters/Newcomer.md")) == Path("characters/Newcomer.md")
 
 
 def test_non_ascii_note_names_are_allowed(campaign: Path) -> None:
@@ -1109,7 +1140,14 @@ def _stage_raw(campaign: Path, name: str, raw: bytes, *, age: float = 120) -> Pa
 
 def test_read_staged_types_a_file_nested_past_the_recursion_limit(campaign: Path) -> None:
     # json.loads raises RecursionError, not JSONDecodeError, for such a file.
-    path = _stage_raw(campaign, "r0-witness", b'{"curation_id": "r0-witness", "mutations": ' + _deep_json(5000) + b"}")
+    deep = b'{"curation_id": "r0-witness", "mutations": ' + _deep_json(5000) + b"}"
+    try:
+        json.loads(deep)
+    except RecursionError:
+        pass
+    else:
+        pytest.skip("this Python reads the file; the payload depth check refuses it instead")
+    path = _stage_raw(campaign, "r0-witness", deep)
     with pytest.raises(curation.CurationError) as caught:
         curation.read_staged(path)
     assert caught.value.category == "input_invalid" and "nests too deeply" in str(caught.value)
@@ -1204,7 +1242,10 @@ def test_cli_validate_reports_an_unreadable_file_instead_of_crashing(
     _stage_raw(campaign, "r0-deep", b'{"curation_id": "r0-deep", "mutations": ' + _deep_json(5000) + b"}")
     assert curation.main(["validate", str(campaign)]) == 1
     report = json.loads(capsys.readouterr().out)["files"][0]
-    assert report["ready"] is False and report["errors"] == ["staged file nests too deeply to read"]
+    assert report["ready"] is False and len(report["errors"]) == 1
+    # Older Pythons stop in the JSON reader; newer ones parse it and the
+    # depth check refuses it. Either way the file is reported, not a crash.
+    assert report["errors"][0] == "staged file nests too deeply to read" or "nests deeper than" in report["errors"][0]
 
 
 def test_read_staged_stops_at_the_size_cap(campaign: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -2,7 +2,7 @@
 
 Long sessions showed two failure shapes: a name that is also a common word
 ("Kara" reads as "black" in Turkish prose) and two names one letter apart
-(Corran/Corlan, Hilda/Hilde) that the narrator later swaps. This module only
+(Torran/Torlan, Freda/Frede) that the narrator later swaps. This module only
 compares spellings, folded with the play language's pack; it never judges
 whether a name fits the setting. Every finding is advisory.
 """
@@ -52,9 +52,9 @@ def _max_distance(length: int) -> int:
 
 
 def _one_letter_apart(a: str, b: str) -> bool:
-    """Same opening, same letters but one: Halvar/Harlan, Marlen/Mantel.
+    """Same opening, same letters but one: Valdar/Varlan, Marlen/Mantel.
 
-    Edit distance misses these (Halvar to Harlan is 3), yet a reader sees the
+    Edit distance misses these (Valdar to Varlan is 3), yet a reader sees the
     same shape. Applies to single words of five or more letters.
     """
 
@@ -99,9 +99,9 @@ def _duplicate_reason(new_words: list[str], other_words: list[str]) -> str | Non
     """Why two names (as folded words) read as the same or nearly the same name.
 
     Words the names share (a surname, a title) are set aside, so "Jo Ironhand"
-    and "Al Ironhand" differ only by "jo"/"al" and pass, while "Sir Corran"
-    and "Sir Corlan" are compared as "corran"/"corlan". A name whose every word
-    is part of the other ("Edric" and "Edric Vale") may be the same character.
+    and "Al Ironhand" differ only by "jo"/"al" and pass, while "Sir Torran"
+    and "Sir Torlan" are compared as "torran"/"torlan". A name whose every word
+    is part of the other ("Ervin" and "Ervin Vale") may be the same character.
     """
 
     if new_words == other_words:

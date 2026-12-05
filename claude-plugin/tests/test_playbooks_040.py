@@ -288,10 +288,10 @@ def test_template_kinds_match_the_writer() -> None:
 
 
 def test_unicode_key_example_applies_to_the_state_file() -> None:
-    op = _inline_json(PERSISTENCE, '{"op": "set", "values": {"player.stats.Algı"')
-    state = "player:\n  stats:\n    Algı: 2\n    Sokak Zekâsı: 1\n    Will: 3\n"
+    op = _inline_json(PERSISTENCE, '{"op": "set", "values": {"player.stats.Sabır"')
+    state = "player:\n  stats:\n    Sabır: 2\n    Kılıç Ustalığı: 1\n    Will: 3\n"
     updated = _apply(state, "current_state.yaml", [op])
-    assert "    Algı: 4\n" in updated and "    Sokak Zekâsı: 3\n" in updated
+    assert "    Sabır: 4\n" in updated and "    Kılıç Ustalığı: 3\n" in updated
     assert "    Will: 3\n" in updated
 
 
@@ -399,6 +399,7 @@ def test_distill_gate_rules_match_the_spec_and_the_writer() -> None:
         "stacked_sections",
         "now_overflow",
         "minor_romance_history",
+        "card_refresh_due",
     }
     gate = _flat(_section(_text(DISTILL), "Distill Gate"))
     assert '"distill_unreconciled"' in gate and "`deferred_reconcile`" in gate
@@ -939,14 +940,14 @@ def test_directives_check_rows_are_documented_and_read(tmp_path: Path) -> None:
     assert "begins with `acknowledge <rule_id>`, optionally followed by `for <path or name>`" in flat
     assert "`(acknowledged by D-NNN)`" in flat
     assert "Only warnings can be acknowledged, never errors" in flat
-    row = "| {{next_id:D}} | check | acknowledge power_band_mismatch for characters/branak.md | OOC request, revision 9 | active |"
+    row = "| {{next_id:D}} | check | acknowledge power_band_mismatch for characters/brovak.md | OOC request, revision 9 | active |"
     updated = _apply(text, "directives.md", [{"op": "append", "heading": "Standing Directives", "text": row}])
     curation = pytest.importorskip("curation")
     campaign = tmp_path / "campaign"
     campaign.mkdir()
     (campaign / "directives.md").write_text(updated, encoding="utf-8", newline="")
     assert curation.active_directives(campaign) == [
-        {"id": "D-001", "scope": "check", "directive": "acknowledge power_band_mismatch for characters/branak.md"}
+        {"id": "D-001", "scope": "check", "directive": "acknowledge power_band_mismatch for characters/brovak.md"}
     ]
 
 

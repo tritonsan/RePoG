@@ -898,7 +898,7 @@ def _name_warnings(root: Path, relative: str, text: str) -> list[dict[str, str]]
 
     Flags a name that equals a common word of the play language (a character
     called "Tam" in Turkish reads as "exactly"), a name one or two letters away
-    from one already in use (Corran / Corlan), and note fields the full check
+    from one already in use (Torran / Torlan), and note fields the full check
     will require.
     """
 

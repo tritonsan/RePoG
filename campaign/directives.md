@@ -33,7 +33,7 @@ Keep `|` out of every cell; it would split the row.
 A `check` row acknowledges a full-check warning the Player has accepted, so a
 healthy campaign carries no standing warnings. Its `Directive` begins with
 `acknowledge <rule_id>`, optionally followed by `for <path or name>`, such as
-`acknowledge power_band_mismatch for characters/branak.md`. Each matching
+`acknowledge power_band_mismatch for characters/brovak.md`. Each matching
 warning becomes info, and its message ends with `(acknowledged by D-NNN)`
 naming the row. Only warnings can be acknowledged, never errors. Add a `check`
 row only when the Player accepts the finding, and retire it when the reason no

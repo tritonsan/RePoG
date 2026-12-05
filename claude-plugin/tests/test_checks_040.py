@@ -149,12 +149,12 @@ def test_revision_lag_over_25_is_info_under_the_old_rule_names(memory: Path) -> 
 
 def test_cast_dead_listed_flags_a_dead_character_still_present(memory: Path) -> None:
     _character(memory, "Edda Vale", status="dead")
-    _character(memory, "Brannoc", status="missing")
-    _character(memory, "Corin", status="alive")
+    _character(memory, "Brodick", status="missing")
+    _character(memory, "Davin", status="alive")
     rows = (
         "| Edda Vale | T2 | Fish Market | mending nets | sell | mornings | trade | close | r3 | 3 |\n"
-        "| Brannoc | T2 | old_dock | drinking | gossip | evenings | habit | sleep | r3 | 3 |\n"
-        "| Corin | T2 | old_dock | waiting | talk | now | interview | leave | r3 | 3 |\n"
+        "| Brodick | T2 | old_dock | drinking | gossip | evenings | habit | sleep | r3 | 3 |\n"
+        "| Davin | T2 | old_dock | waiting | talk | now | interview | leave | r3 | 3 |\n"
     )
     _write(memory / "active_cast.md", (memory / "active_cast.md").read_text(encoding="utf-8") + rows)
     found = _rules(check_content.check_memory(memory, location="old_dock", present_npcs=[]), "cast_dead_listed")
@@ -162,7 +162,7 @@ def test_cast_dead_listed_flags_a_dead_character_still_present(memory: Path) -> 
         ("warning", "active_cast.md"),
         ("warning", "active_cast.md"),
     ]
-    assert "Edda Vale is dead" in found[0]["message"] and "Brannoc is missing" in found[1]["message"]
+    assert "Edda Vale is dead" in found[0]["message"] and "Brodick is missing" in found[1]["message"]
 
 
 @pytest.mark.parametrize(
@@ -177,12 +177,12 @@ def test_cast_dead_listed_accepts_a_row_marked_gone(memory: Path, availability: 
 
 
 def test_cast_present_missing_replaces_the_t1_presence_warning_in_a_full_check(memory: Path) -> None:
-    _character(memory, "Corin", tier="T1")
-    _set_state(memory, present=["Witness", "Corin"])
+    _character(memory, "Davin", tier="T1")
+    _set_state(memory, present=["Witness", "Davin"])
     findings = _full(memory)
     missing = _rules(findings, "cast_present_missing")
     assert [finding["severity"] for finding in missing] == ["warning"]
-    assert "Corin" in missing[0]["message"] and Path(missing[0]["path"]).name == "active_cast.md"
+    assert "Davin" in missing[0]["message"] and Path(missing[0]["path"]).name == "active_cast.md"
     assert _rules(findings, "present_t1_presence_untracked") == []
     # The hot check keeps its own warning.
     hot = check_state.check_campaign(memory, scope="hot")["findings"]
@@ -227,7 +227,7 @@ def test_relationship_dead_active(memory: Path) -> None:
         # Look-alike words are not gone.
         ("ölçü alıyor", False),
         ("ölçek tutuyor", False),
-        ("Halvar'ı öldürdü", False),
+        ("Valdar'ı öldürdü", False),
         ("waiting at the quay", False),
     ],
 )
@@ -361,7 +361,7 @@ def test_knowledge_holder_conflict_from_an_account_and_a_dated_line(campaign: Pa
 
 def test_knowledge_holder_conflict_negatives(campaign: Path) -> None:
     # An unknown stance, another holder's dated line, and a longer id that only contains F-003.
-    text = KNOWLEDGE.format(stance="unknown", dated="Day 12: Corin overheard F-003.\n- Day 13: Witness heard F-0031.")
+    text = KNOWLEDGE.format(stance="unknown", dated="Day 12: Davin overheard F-003.\n- Day 13: Witness heard F-0031.")
     _write(campaign / "knowledge_boundaries.md", text)
     assert check_content.check_knowledge(campaign) == []
 
@@ -538,9 +538,9 @@ def test_minor_romance_history_is_a_warning_that_cannot_be_acknowledged(campaign
     assert "acknowledged" not in found[0]["message"].split("This cannot")[0]
 
 
-VERA_HISTORY_TR = (
-    "- 35. gün akşam: Delmora'yla geçmişini ve neden ayrıldığını Tolon'a itiraf etti: on beşinden yirmi iki "
-    "yaşına, yedi yıl Demir Kilit'teydi; Delmora onu önce himayesine alıp yetiştirdi, Vera ancak on dokuz "
+WORK_SPAN_HISTORY_TR = (
+    "- 52. gün sabah: Orven'le geçmişini ve hanı neden bıraktığını Tamsel'e anlattı: on beşinden yirmi iki "
+    "yaşına, yedi yıl Sarı Leylek Hanı'ndaydı; Orven o yıllarda hanın kâhyasıydı, Yelsu ancak on dokuz "
     "yaşında sevgilisi oldu."
 )
 
@@ -548,14 +548,17 @@ VERA_HISTORY_TR = (
 @pytest.mark.parametrize(
     ("history", "flagged"),
     [
-        (VERA_HISTORY_TR, False),
-        ("- She worked there from fifteen to twenty-two; she became his lover only at nineteen.", False),
+        (WORK_SPAN_HISTORY_TR, False),
+        ("- She worked at the Yellow Stork Inn from fifteen to twenty-two; she became Orven's lover only at nineteen.", False),
         ("- Yirmi iki yaşında gemiden ayrıldı; ilk sevgilisi on beş yaşındayken olmuştu.", True),
         ("- At twenty-two she left the ship; she had taken her first lover at fifteen.", True),
+        # A person's genitive in front of the span is no date; a month's is.
+        ("- Tamsel, Yelsu'nun on beşinden yirmi iki yaşına kadar Orven'in sevgilisi olduğunu biliyor.", True),
+        ("- Ekim'in on beşinden yirmi ikisine kadar sevgilisinin evinde kaldı.", False),
     ],
 )
 def test_minor_romance_history_reads_the_closest_age_of_each_term(campaign: Path, history: str, flagged: bool) -> None:
-    _character(campaign, "Vera", extra=f"## History\n\n{history}\n")
+    _character(campaign, "Yelsu", extra=f"## History\n\n{history}\n")
     assert bool(_rules(_full(campaign), "minor_romance_history")) is flagged
 
 
@@ -607,7 +610,7 @@ def test_records_language_resolution() -> None:
 def test_records_language_mismatch_lists_files_in_another_language(campaign: Path) -> None:
     _profile_language(campaign, "tr")
     english = _character(campaign, "Edda Vale", extra=f"## Now\n\n{ENGLISH_BODY}\n")
-    _character(campaign, "Brannoc", extra=f"## Now\n\n{TURKISH_BODY.replace('Edda', 'Brannoc')}\n")
+    _character(campaign, "Brodick", extra=f"## Now\n\n{TURKISH_BODY.replace('Edda', 'Brodick')}\n")
     found = _rules(_full(campaign), "records_language_mismatch")
     assert len(found) == 1 and found[0]["severity"] == "warning"
     assert found[0]["paths"] == [str(english.resolve())]
@@ -672,9 +675,9 @@ def test_records_language_tolerates_a_mixed_note_and_reads_either_direction(camp
     _profile_language(campaign, "en")  # the later narration block wins: English records
     (finding,) = _rules(_full(campaign), "records_language_mismatch") or [None]
     assert finding is None  # the same mixed note is not confidently Turkish either
-    _character(campaign, "Brannoc", extra=f"## Now\n\n{TURKISH_BODY.replace('Edda', 'Brannoc')}\n")
+    _character(campaign, "Brodick", extra=f"## Now\n\n{TURKISH_BODY.replace('Edda', 'Brodick')}\n")
     (finding,) = _rules(_full(campaign), "records_language_mismatch")
-    assert "characters/brannoc.md (tr)" in finding["message"]
+    assert "characters/brodick.md (tr)" in finding["message"]
 
 
 def test_records_language_is_skipped_without_a_known_language(campaign: Path) -> None:
@@ -750,7 +753,7 @@ def test_records_language_explicit_code_wins_over_the_play_language(campaign: Pa
 def test_records_language_acknowledged_per_file_or_whole(campaign: Path) -> None:
     _profile_language(campaign, "tr")
     _character(campaign, "Edda Vale", extra=f"## Now\n\n{ENGLISH_BODY}\n")
-    brannoc = _character(campaign, "Brannoc", extra=f"## Now\n\n{ENGLISH_BODY.replace('Edda', 'Brannoc')}\n")
+    brodick = _character(campaign, "Brodick", extra=f"## Now\n\n{ENGLISH_BODY.replace('Edda', 'Brodick')}\n")
     directives = campaign / "directives.md"
     _write(
         directives,
@@ -758,13 +761,13 @@ def test_records_language_acknowledged_per_file_or_whole(campaign: Path) -> None
         + "| D-001 | check | acknowledge records_language_mismatch for Edda Vale — imported | OOC, revision 2 | active |\n",
     )
     (finding,) = _rules(_full(campaign), "records_language_mismatch")
-    assert finding["severity"] == "warning" and finding["paths"] == [str(brannoc.resolve())]
+    assert finding["severity"] == "warning" and finding["paths"] == [str(brodick.resolve())]
     assert "1 more acknowledged by D-001" in finding["message"]
 
     _write(
         directives,
         directives.read_text(encoding="utf-8")
-        + "| D-002 | check | acknowledge records_language_mismatch for characters/brannoc.md | OOC, revision 3 | active |\n",
+        + "| D-002 | check | acknowledge records_language_mismatch for characters/brodick.md | OOC, revision 3 | active |\n",
     )
     (finding,) = _rules(_full(campaign), "records_language_mismatch")
     assert finding["severity"] == "info" and len(finding["paths"]) == 2
@@ -810,14 +813,14 @@ def test_tier_caps_replace_the_level_band_defaults(campaign: Path) -> None:
     _numeric(campaign)
     edda = campaign / "characters" / "edda_vale.md"
     _write(edda, "# Edda Vale\n\nTier: T2\n\nPower Band:\n\n" + STATS.format(power=4))
-    _write(campaign / "characters" / "brannoc.md", "# Brannoc\n\nTier: T1\n\nPower Band:\n\n" + STATS.format(power=3))
+    _write(campaign / "characters" / "brodick.md", "# Brodick\n\nTier: T1\n\nPower Band:\n\n" + STATS.format(power=3))
     # Without caps, the beginner level band flags the T2 note's 4.
     (spike,) = _rules(_full(campaign), "early_stage_power_spike")
     assert spike["path"] == str(edda.resolve()) and "beginner recommended max 3" in spike["message"]
     _write(campaign / "rules.md", "# Rules\n\n## Tier Caps\n\n- T1: 2\n- T2: 4\n")
-    # The T2 cap allows the 4; the T1 cap flags Brannoc's 3 under the same rule id.
+    # The T2 cap allows the 4; the T1 cap flags Brodick's 3 under the same rule id.
     (capped,) = _rules(_full(campaign), "early_stage_power_spike")
-    assert capped["severity"] == "warning" and "Brannoc (T1) has Power 3 above the T1 cap 2" in capped["message"]
+    assert capped["severity"] == "warning" and "Brodick (T1) has Power 3 above the T1 cap 2" in capped["message"]
 
 
 def test_a_stat_above_its_tier_cap_blocks_session_zero_readiness(campaign: Path) -> None:
@@ -834,10 +837,10 @@ def test_a_stat_above_its_tier_cap_blocks_session_zero_readiness(campaign: Path)
 
 def test_a_power_band_that_covers_the_stat_answers_its_tier_cap(campaign: Path) -> None:
     _write(campaign / "rules.md", "# Rules\n\n## Tier Caps\n\n- T1: 2\n- T2: 4\n")
-    note = campaign / "characters" / "brannoc.md"
-    _write(note, "# Brannoc\n\nTier: T1\n\nPower Band: 1-3\n\n" + STATS.format(power=3))
+    note = campaign / "characters" / "brodick.md"
+    _write(note, "# Brodick\n\nTier: T1\n\nPower Band: 1-3\n\n" + STATS.format(power=3))
     assert _rules(check_content.check_power(campaign), "early_stage_power_spike") == []
-    _write(note, "# Brannoc\n\nTier: T1\n\nPower Band: local tough\n\n" + STATS.format(power=3))
+    _write(note, "# Brodick\n\nTier: T1\n\nPower Band: local tough\n\n" + STATS.format(power=3))
     assert _rules(check_content.check_power(campaign), "early_stage_power_spike")
 
 
@@ -972,13 +975,13 @@ def _finding(rule: str, path: Path, severity: str = "warning", message: str = "s
         ("acknowledge now_overflow — the Player keeps long notes.", ("now_overflow", None)),
         ("acknowledge now_overflow; accepted at revision 9", ("now_overflow", None)),
         ("acknowledge now_overflow, the Player said so", ("now_overflow", None)),
-        ("acknowledge now_overflow for Branak - accepted", ("now_overflow", "Branak")),
-        ("acknowledge now_overflow for Branak.", ("now_overflow", "Branak")),
+        ("acknowledge now_overflow for Brovak - accepted", ("now_overflow", "Brovak")),
+        ("acknowledge now_overflow for Brovak.", ("now_overflow", "Brovak")),
         ("acknowledge now_overflow for Edda Vale. The Player accepted it.", ("now_overflow", "Edda Vale")),
         ("acknowledge now_overflow for characters/edda_vale.md", ("now_overflow", "characters/edda_vale.md")),
         ("acknowledge now_overflow for characters/edda_vale.md.", ("now_overflow", "characters/edda_vale.md")),
         # Other words after the rule id are not a target, so they acknowledge nothing.
-        ("acknowledge now_overflow in Branak's note", None),
+        ("acknowledge now_overflow in Brovak's note", None),
         ("keep now_overflow", None),
     ],
 )
@@ -1008,22 +1011,22 @@ def test_acknowledgement_rows_and_targets(campaign: Path) -> None:
         + "| D-003 | global | acknowledge stacked_sections | OOC | active |\n"
         + "| D-004 | check | `acknowledge note_core_missing` | OOC | active |\n"
         + "| D-005 | check | acknowledge dead_present | OOC | active |\n"
-        + "| D-006 | check | acknowledge cast_present_missing for Corin (a passer-by) | OOC | active |\n",
+        + "| D-006 | check | acknowledge cast_present_missing for Davin (a passer-by) | OOC | active |\n",
     )
     assert check_content.acknowledgements(campaign) == [
         ("D-001", "now_overflow", "characters/edda_vale.md"),
         ("D-004", "note_core_missing", None),
         ("D-005", "dead_present", None),
-        ("D-006", "cast_present_missing", "Corin"),
+        ("D-006", "cast_present_missing", "Davin"),
     ]
     findings = [
         _finding("now_overflow", note),
-        _finding("now_overflow", campaign / "characters" / "brannoc.md"),
+        _finding("now_overflow", campaign / "characters" / "brodick.md"),
         _finding("stacked_sections", note),
         _finding("note_core_missing", campaign / "characters"),
         _finding("dead_present", note, severity="error"),
-        _finding("cast_present_missing", campaign / "active_cast.md", message="present_npcs names Corin, who has no row"),
-        _finding("cast_present_missing", campaign / "active_cast.md", message="present_npcs names Corinna, who has no row"),
+        _finding("cast_present_missing", campaign / "active_cast.md", message="present_npcs names Davin, who has no row"),
+        _finding("cast_present_missing", campaign / "active_cast.md", message="present_npcs names Davinna, who has no row"),
     ]
     check_content.acknowledge(campaign, findings)
     assert [finding["severity"] for finding in findings] == ["info", "warning", "warning", "info", "error", "info", "warning"]
@@ -1032,7 +1035,7 @@ def test_acknowledgement_rows_and_targets(campaign: Path) -> None:
 
 def test_an_aggregated_finding_is_acknowledged_once_every_file_is_covered(campaign: Path) -> None:
     _write(campaign / "characters" / "edda_vale.md", "# Edda Vale\n\nTier: T2\n")
-    _write(campaign / "characters" / "brannoc.md", "# Brannoc\n\nTier: T3\n")
+    _write(campaign / "characters" / "brodick.md", "# Brodick\n\nTier: T3\n")
     (finding,) = _rules(_full(campaign), "note_core_missing")
     others = [Path(path).name for path in finding["paths"] if Path(path).stem != "edda_vale"]
     assert len(others) >= 1
@@ -1054,11 +1057,11 @@ def test_an_aggregated_finding_is_acknowledged_once_every_file_is_covered(campai
 
 
 def test_acknowledgement_runs_on_the_full_check_only(memory: Path) -> None:
-    _set_state(memory, present=["Witness", "Corin"])
-    _character(memory, "Corin", tier="T1")
+    _set_state(memory, present=["Witness", "Davin"])
+    _character(memory, "Davin", tier="T1")
     _write(
         memory / "directives.md",
-        "# Directives\n\n" + DIRECTIVES_HEADER + "| D-001 | check | acknowledge cast_present_missing for Corin | OOC | active |\n",
+        "# Directives\n\n" + DIRECTIVES_HEADER + "| D-001 | check | acknowledge cast_present_missing for Davin | OOC | active |\n",
     )
     result = check_state.check_campaign(memory, scope="full")
     (finding,) = _rules(result["findings"], "cast_present_missing")

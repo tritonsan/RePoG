@@ -423,7 +423,7 @@ def test_compare_measures_every_metric(tmp_path: Path) -> None:
         {"turn": 99, "likely_cause": "model_error"},
     ]
     work = make_work(
-        tmp_path, "g3", play_rows(), check=check, rolls=rolls, lint=lint, interventions=interventions, profile=PROFILE
+        tmp_path, "after", play_rows(), check=check, rolls=rolls, lint=lint, interventions=interventions, profile=PROFILE
     )
 
     cells = compare.measure(work)
@@ -449,13 +449,13 @@ def test_compare_prints_a_table_with_the_last_dir_judged(tmp_path: Path, capsys)
         bash("2026-11-04T10:00:20Z", commit(), "c1", "a2"),
         result("2026-11-04T10:00:21Z", "c1", '{"ok": true}'),
     ]
-    old = make_work(tmp_path, "g2", play_rows())
-    new = make_work(tmp_path, "g3", good, check={"warning_count": 0, "findings": []}, rolls=[receipt("r1", p_below_success=0.3)])
+    old = make_work(tmp_path, "before", play_rows())
+    new = make_work(tmp_path, "after", good, check={"warning_count": 0, "findings": []}, rolls=[receipt("r1", p_below_success=0.3)])
     capsys.readouterr()  # drop extract's own summary
 
-    compare.main([str(old), str(new), "--labels", "G2", "G3"])
+    compare.main([str(old), str(new), "--labels", "A", "B"])
     table = capsys.readouterr().out
-    assert table.splitlines()[0] == "| Metric | G2 | G3 | Target | Met (G3) |"
+    assert table.splitlines()[0] == "| Metric | A | B | Target | Met (B) |"
     assert "| Committed turns with a full reply | 3/3 (100%) | 1/1 (100%) | 100% | yes |" in table
     assert "| Rolls with a reachable bad band | n/a | 1/1 (100%) | every roll made | yes |" in table
     assert "| Model-error interventions | n/a (OOC play turns: 1) | n/a (OOC play turns: 0) | under 10 | n/a |" in table
@@ -513,7 +513,7 @@ def test_committed_turns_without_narration_are_not_full_replies(tmp_path: Path) 
         bash("2026-11-04T10:01:12Z", commit(), "c2", "b2"),
         result("2026-11-04T10:01:13Z", "c2", '{"ok": true}'),
     ]
-    cell = compare.measure(make_work(tmp_path, "g3", rows))["full_reply"]
+    cell = compare.measure(make_work(tmp_path, "after", rows))["full_reply"]
     assert (cell.text, cell.value) == ("1/2 (50%)", 0.5)
 
 
@@ -533,12 +533,12 @@ def test_a_partly_acknowledged_language_warning_still_stands(tmp_path: Path) -> 
             {
                 "severity": "info",
                 "rule": "power_band_mismatch",
-                "message": "Branak: Power Band 2 is lower than its highest stat (acknowledged by D-001)",
+                "message": "Brovak: Power Band 2 is lower than its highest stat (acknowledged by D-001)",
                 "acknowledged_by": "D-001",
             },
         ],
     }
-    cells = compare.measure(make_work(tmp_path, "g3", play_rows(), check=check))
+    cells = compare.measure(make_work(tmp_path, "after", play_rows(), check=check))
     # The warning names acknowledged files, yet it still stands: only info findings are acknowledged.
     assert (cells["standing_warnings"].text, cells["standing_warnings"].value) == ("1 (1 acknowledged)", 1)
     assert (cells["records_language"].text, cells["records_language"].value) == ("1 files (2 acknowledged)", 1)
@@ -576,7 +576,7 @@ def test_old_receipts_use_their_dice_and_unknown_shapes_stay_unknown() -> None:
 
 
 def test_receipts_are_read_against_the_campaign_bands(tmp_path: Path) -> None:
-    work = make_work(tmp_path, "g2", play_rows(), profile=PROFILE)
+    work = make_work(tmp_path, "before", play_rows(), profile=PROFILE)
     bands = compare.campaign_bands(work)
     assert [band["band"] for band in bands] == ["clean", "cost", "partial", "failure"]
 
@@ -596,7 +596,7 @@ def test_receipts_are_read_against_the_campaign_bands(tmp_path: Path) -> None:
 
 
 def test_build_page_reads_the_new_turn_records(tmp_path: Path) -> None:
-    work = make_work(tmp_path, "g3", play_rows(), rolls=[receipt("r1", band="clean_success"), {"kind": "reread", "reread_of": "r1"}])
+    work = make_work(tmp_path, "after", play_rows(), rolls=[receipt("r1", band="clean_success"), {"kind": "reread", "reread_of": "r1"}])
     args = argparse.Namespace(
         work=str(work), runtime=str(work / compare.RUNTIME), check=None, report=None, title="Test", play_start=None
     )

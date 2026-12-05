@@ -260,7 +260,7 @@ right semantic changes, and no second semantic model call is added.
 Before applying anything, `commit-distill` runs the full check on the current
 files and gates on these rules: `cast_dead_listed`, `cast_present_missing`,
 `relationship_dead_active`, `location_unmapped`, `stacked_sections`,
-`now_overflow`, and `minor_romance_history`. A gated finding whose path the
+`now_overflow`, `minor_romance_history`, and `card_refresh_due`. A gated finding whose path the
 payload neither mutates nor lists in `deferred_reconcile` refuses the whole
 distill with `failure_category: "distill_unreconciled"` and a list of
 `{path, rule, message}`. Saying the records are already current does not
@@ -279,6 +279,38 @@ unreconciled. `minor_romance_history` can never be deferred: correct the
 note's dated history in this payload so that no romantic or sexual relationship
 begins before 18, and recheck the ages and durations it implies.
 
+`card_refresh_due` names a card whose live sections fell behind the play:
+`play_profile.yaml` `runtime.card_refresh_after` (default 8) durable revisions
+after its `Card refreshed` stamp wrote it or named its entity. Changing the
+file does not answer it. Read the card with what happened since (its `## Now`,
+its relationship rows and knowledge entries, the session log), rewrite every
+live section that no longer holds (`update_fields` for `- Field:` lines,
+`replace_section` for prose; persistence playbook 3D lists them), bring the
+entity's `relationship_map.md` and `active_cast.md` rows to the present with
+`set_cells` in the same payload, and list the path in `card_refresh`. The writer keeps each replaced value in `## History`.
+A card still true needs only the listing. A card of someone present or of the
+scene's place cannot be deferred, since play keeps changing it under the
+curator's hash check; any other may go to `deferred_reconcile`.
+
+Three more checks read the campaign as this distill would leave it, and none
+can be deferred:
+
+- `row_refresh_due`: a `relationship_map.md` or `active_cast.md` row that
+  `runtime.card_refresh_after` later durable revisions named (both people, or
+  the one who is not the player character) since its `Revision`. Bring it to
+  the present with `set_cells`; a row still true takes any column with its
+  current text, which stamps its Revision.
+- `place_conflict`: a Home, or a place's `Region or parent place`, that names
+  two places the place cards keep apart. Place cards own where places are:
+  write what they allow.
+- `continuity_open`: the oldest open findings of a continuity audit (below);
+  close at least four, or all of them when fewer are open.
+
+The distill also raises tiers. A card that 15 durable revisions over the whole
+campaign wrote or named becomes T2, at 50 T3, and the result lists it under
+`promoted`. It keeps a `Tier raised:` line and counts as behind the play until
+a later commit fills what the new tier needs and lists it in `card_refresh`.
+
 ## Boundary Curator
 
 `play_profile.yaml.runtime.boundary_curator` (default `background`) decides who
@@ -286,8 +318,8 @@ folds the notes a distill lists as due. `commit-distill` writes them to
 `campaign/.repog-runtime/curation_due.json` and returns them as
 `curation_due`: the targets in `deferred_reconcile`, and the files its
 post-commit check flags as `cast_dead_listed`, `relationship_dead_active`,
-`now_overflow`, `records_language_mismatch`, `stacked_sections`, or
-`note_core_missing`. While that file exists, every capsule shows a
+`now_overflow`, `records_language_mismatch`, `stacked_sections`,
+`note_core_missing`, or `card_refresh_due`. While that file exists, every capsule shows a
 `[curation] due` line. The writer drops a target once a later
 `commit-distill` or `commit-curation` changes that path,
 and deletes the file when none remain. A `session_log_size` warning is answered
@@ -316,9 +348,42 @@ proposal stays staged, and the next prompt retries it.
 
 A fold keeps one current `## Now`, a short `## Details` list for still-true
 facts that do not fit it, and a short `## History` line list; a `## Core` holds
-only stated facts. Folded text is written in the records language. Curation
+only stated facts. A `card_refresh_due` target is rewritten to the present in
+its live sections; applying it stamps `Card refreshed`. Folded text is written in the records language. Curation
 creates no truth, revision, or marker; a fact it would need is a durable
 commit.
+
+## Continuity Audit
+
+Every `runtime.continuity_audit_every` revisions (default 40; `0` turns it
+off) the capsule shows `[continuity] audit due`. Build the packet with
+`python tools/continuity.py packet campaign` and launch
+`repog:repog-continuity-auditor` in the background with it, the way the
+curator runs, and do not wait. Its findings are contradictions between records,
+or between records and the play, each with the canonical statement and the
+fix; the capsule shows them as `[continuity] N open`. Until one is closed, tell
+only its canon.
+
+A full distill closes at least four open findings, or all of them when fewer
+are open, with `"continuity": [{"id": "...", "resolution": "fixed", "reason":
+"..."}]`. `fixed` needs a change to one of the finding's files, in that
+distill or in any commit since the audit (a checkpoint fixes
+`current_state.yaml`, which a distill cannot edit); `ruled` closes a finding
+whose owner already holds the canon while only a past telling, a receipt or a
+reply, differs; `not_a_conflict` says both statements hold. Each needs a reason.
+The writer records each ruling in `session_log.md` under `Continuity Rulings
+At Revision N`, so a later GM reads the canon there too.
+
+Precedence, for the auditor and for you, whenever two records disagree:
+
+1. A recorded deliberate change wins when it is about that very fact: a
+   correction or Player ruling in a receipt, or a directive, that names it. A
+   detail a correction mentions in passing is not a ruling.
+2. Otherwise the owner wins over a mention elsewhere: place cards say where
+   places are, a person's card says their own past, `knowledge_boundaries.md`
+   says who knows what, `relationship_map.md` how people stand.
+3. Between statements of equal standing, the earlier established one wins.
+4. Never ask the Player to remember; settle it from the records.
 
 ## Selective Structural Delegation
 

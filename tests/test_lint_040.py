@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import presentation_lint
-from lang_pack import available_codes, load_pack
+from lang_pack import all_packs, available_codes, load_pack, minor_romance
 from presentation_lint import (
     LINT_HISTORY,
     LINT_LAST,
@@ -145,8 +145,8 @@ def test_the_age_rule_leads_the_summary_and_reads_ooc_notes_too() -> None:
     assert result["findings"][0]["rule"] == "minor_sexual_proximity" and "out_of_language" in result["counts"]
     assert result["summary"].startswith("Last reply: age under 18 near a romance or sex term")
     # An out-of-character turn lints its prose only, yet the age rule reads everything the Player saw.
-    ooc = "(OOC: At fifteen she had a lover, if you want that in her backstory.)\n\nMarta mends the nets in silence."
-    assert _counts(ooc, code="en", prompt="OOC: tell me about Marta's past")["minor_sexual_proximity"] == 1
+    ooc = "(OOC: At fifteen she had a lover, if you want that in her backstory.)\n\nMirla mends the nets in silence."
+    assert _counts(ooc, code="en", prompt="OOC: tell me about Mirla's past")["minor_sexual_proximity"] == 1
 
 
 @pytest.mark.parametrize(
@@ -185,23 +185,43 @@ def test_every_shipped_pack_names_the_age_group_and_romance_terms() -> None:
         assert all("(?P<age>" in pattern for pattern in pack["age_patterns"]), code
 
 
-# A live campaign's retcon: the relationship began at nineteen, after a span of work from fifteen.
-VERA_TR = (
-    "35. gün akşam: Delmora'yla geçmişini ve neden ayrıldığını Tolon'a itiraf etti: on beşinden yirmi iki "
-    "yaşına, yedi yıl Demir Kilit'teydi; Delmora onu önce himayesine alıp yetiştirdi, Vera ancak on "
+# A span of work from fifteen to twenty-two, and a relationship that begins only at nineteen.
+WORK_SPAN_TR = (
+    "52. gün sabah: Orven'le geçmişini ve hanı neden bıraktığını Tamsel'e anlattı: on beşinden yirmi iki "
+    "yaşına, yedi yıl Sarı Leylek Hanı'ndaydı; Orven o yıllarda hanın kâhyasıydı, Yelsu ancak on "
     "dokuz yaşında sevgilisi oldu."
 )
-VERA_KNOWLEDGE_TR = (
-    "Tolon, Vera'nın on beşinden yirmi iki yaşına, yedi yıl Demir Kilit'te çalıştığını, Delmora'nın önce "
-    "yetiştirmesi, on dokuz yaşından itibaren de sevgilisi olduğunu biliyor."
+WORK_SPAN_KNOWLEDGE_TR = (
+    "Tamsel, Yelsu'nun on beşinden yirmi iki yaşına, yedi yıl Sarı Leylek Hanı'nda çalıştığını, Orven'in o "
+    "yıllarda kâhya olduğunu, on dokuz yaşından itibaren de sevgilisi olduğunu biliyor."
 )
-VERA_EN = "She worked there from fifteen to twenty-two; she became his lover only at nineteen."
+WORK_SPAN_EN = "She worked at the Yellow Stork Inn from fifteen to twenty-two; she became Orven's lover only at nineteen."
+# A person's genitive in front of a span that ends in "yaşına" is no date: (line, the age span read).
+GENITIVE_SPANS_TR = [
+    ("Tamsel, Yelsu'nun on beşinden yirmi iki yaşına kadar Orven'in sevgilisi olduğunu biliyor.", "on beşinden yirmi iki yaşına"),
+    ("Yelsu’nun on beşinden yirmi iki yaşına kadar Orven'in sevgilisi olduğunu herkes biliyordu.", "on beşinden yirmi iki yaşına"),
+    ("Tamsel'in on altısından yirmi yaşına kadar Orven'le sevgili olduğu söylenir.", "on altısından yirmi yaşına"),
+    ("Orven'in 15'inden 22 yaşına kadar Yelsu'yla nişanlı olduğunu biliyorlar.", "15'inden 22 yaşına"),
+    ("Yelsu'nun on dördünden yirmi yaşına dek Orven'e aşık olduğu yazıyor.", "on dördünden yirmi yaşına"),
+]
+# Days of the month: a month or "ayın" in front, and a span of days ends in a bare number ("yirmi ikisine").
+DATES_TR = [
+    "Ayın on beşinden yirmi ikisine kadar sevgilisiyle limanda kaldı.",
+    "Mart'ın on beşinde Orven'le evlendiler.",
+    "Ekim'in on beşinden yirmi ikisine kadar sevgilisinin evinde kaldı.",
+    "Hasat Ayı'nın on beşinden yirmi ikisine kadar limanda sevgilisini bekledi.",
+    "Kasım’ın on altısında sevgilisine bir mektup yazdı.",
+    "Şubat'ın on dördünden on dokuzuna kadar nişanlısıyla limanda kaldı.",
+    # A date in front of an age is no span: only "yirmi yaşındaki" is an age.
+    "Ekim'in on beşinden yirmi yaşındaki sevgilisinin düğününe kadar limanda kaldı.",
+    "Ayın on beşinden yirmi iki yaşındaki nişanlısının dönüşüne kadar limanda bekledi.",
+]
 CLOSEST_ADULT = [
-    ("tr", VERA_TR),
-    ("tr", VERA_KNOWLEDGE_TR),
-    ("en", VERA_EN),
+    ("tr", WORK_SPAN_TR),
+    ("tr", WORK_SPAN_KNOWLEDGE_TR),
+    ("en", WORK_SPAN_EN),
     ("en", "She signed on at fifteen and sailed until twenty-two; she became his lover only at nineteen."),
-    ("tr", "On beş yaşında gemiye katıldı. Vera, on dokuz yaşında, Delmora'nın sevgilisi oldu."),
+    ("tr", "On beş yaşında gemiye katıldı. Yelsu, on dokuz yaşında, Orven'in sevgilisi oldu."),
     ("en", "She joined the crew at fifteen. At nineteen, she became his lover."),
 ]
 CLOSEST_MINOR = [
@@ -210,14 +230,17 @@ CLOSEST_MINOR = [
     ("tr", "On beş yaşında bir korsanla sevgili oldu, yirmi yaşında da ayrıldılar."),
     ("en", "At fifteen she took a lover; at twenty she married."),
     # A span that starts under 18 is one expression, read from its first age.
-    ("tr", "On beşinden yirmi iki yaşına kadar Delmora'nın sevgilisiydi."),
+    ("tr", "On beşinden yirmi iki yaşına kadar Orven'in sevgilisiydi."),
     ("en", "From fifteen to twenty-two she was his lover."),
+    # The same span after a person's genitive.
+    *(("tr", text) for text, _ in GENITIVE_SPANS_TR),
 ]
 NOT_THE_AGE_RULE = [
     # Days of the month and clock times.
     ("tr", "Ayın on beşinde evlendiler."),
     ("tr", "Şubatın on dördünde sevgilisine bir kolye aldı."),
     ("tr", "Ayın onunda evlendiler ve limana döndüler."),
+    *(("tr", text) for text in DATES_TR),
     ("en", "At 11 p.m. she kissed him goodnight at the door."),
     ("en", "At 2 a.m. the lovers finally slept."),
     ("en", "At 12 noon the bride arrived at the chapel."),
@@ -254,6 +277,12 @@ def test_an_adult_age_closer_to_the_term_than_the_childhood_age_wins(code: str, 
 @pytest.mark.parametrize(("code", "reply"), NOT_THE_AGE_RULE)
 def test_dates_clock_times_idioms_and_family_kisses_are_not_the_age_rule(code: str, reply: str) -> None:
     assert "minor_sexual_proximity" not in _counts(reply, code=code)
+
+
+@pytest.mark.parametrize(("text", "age"), GENITIVE_SPANS_TR)
+def test_a_span_after_a_persons_genitive_reads_from_its_first_age(text: str, age: str) -> None:
+    ((found, _),) = minor_romance(text, all_packs(load_pack("tr")))
+    assert text[found[0] : found[1]] == age
 
 
 @pytest.mark.parametrize(
@@ -296,7 +325,7 @@ def test_bir_an_is_capped_at_three_in_the_last_ten_replies() -> None:
     old = _tallies({"phrase:bir an": 3}, *([{}] * 9))
     assert "avoid_phrase" not in _counts(reply, code="tr", history=old)
     # A reply without the phrase is never reported, however often it came before.
-    assert "avoid_phrase" not in _counts("Halvar kapıya baktı.", code="tr", history=_tallies({"phrase:bir an": 5}))
+    assert "avoid_phrase" not in _counts("Valdar kapıya baktı.", code="tr", history=_tallies({"phrase:bir an": 5}))
 
 
 def test_a_rolling_cap_reads_the_same_way_for_an_english_pack_phrase() -> None:
@@ -366,7 +395,7 @@ def test_a_frequency_is_not_a_day_ordinal() -> None:
         "Kayıtlar tamam, devam edelim.",
         "Şimdi kaydı tamamlıyorum.",
         "Bir kayıt daha kaldı.",
-        "Sahneyi kaydederken Halvar bekledi.",
+        "Sahneyi kaydederken Valdar bekledi.",
         "Tablonun biçimi bozulmuş.",
         "Şimdi distill.",
     ],
@@ -436,14 +465,14 @@ def test_calques_skip_idioms_and_mid_sentence_forms(code: str, reply: str) -> No
 @pytest.mark.parametrize(
     ("code", "reply", "family", "label"),
     [
-        ("tr", "Halvar'ın dudağının kenarı kıvrıldı ve kapıyı kapattı.", "lip_corner", "lip corner curls"),
+        ("tr", "Valdar'ın dudağının kenarı kıvrıldı ve kapıyı kapattı.", "lip_corner", "lip corner curls"),
         ("tr", "Ayla kaşlarını kaldırdı.", "eyebrow_raise", "eyebrow raise"),
-        ("tr", "Edric yara izine dokundu.", "scar_touch", "touching a scar"),
+        ("tr", "Ervin yara izine dokundu.", "scar_touch", "touching a scar"),
         ("tr", "Ayla bir şey demiyor, kapıyı açıyor.", "says_nothing", "says nothing"),
         ("en", "The corner of her mouth twitched.", "lip_corner", "mouth corner twitches"),
         ("en", "She raised an eyebrow and set the cup down.", "eyebrow_raise", "eyebrow raise"),
         ("en", "He touched the scar on his jaw.", "scar_touch", "touching a scar"),
-        ("en", "Marta said nothing and went back to the nets.", "says_nothing", "says nothing"),
+        ("en", "Mirla said nothing and went back to the nets.", "says_nothing", "says nothing"),
     ],
 )
 def test_a_gesture_family_flags_in_three_of_the_last_ten_replies(code: str, reply: str, family: str, label: str) -> None:
@@ -463,7 +492,7 @@ def test_a_gesture_family_flags_in_three_of_the_last_ten_replies(code: str, repl
     ("code", "reply"),
     [
         ("tr", "Kaşığı kaldırdı ve çorbayı içti."),  # a spoon, not an eyebrow
-        ("tr", '"Kaşlarını kaldırıp durma," dedi Halvar.'),  # speech
+        ("tr", '"Kaşlarını kaldırıp durma," dedi Valdar.'),  # speech
         ("en", '"Don\'t raise an eyebrow at me," she said.'),
         ("en", "She raised the lantern and the cup."),
     ],
@@ -526,14 +555,14 @@ def test_a_name_written_with_the_other_capital_i(code: str, reply: str) -> None:
 
 
 def test_a_short_english_line_in_a_turkish_reply() -> None:
-    reply = "Halvar kapıyı açtı ve avluya çıktı.\n\nNow the distill.\n\nAyla bekliyor."
+    reply = "Valdar kapıyı açtı ve avluya çıktı.\n\nNow the distill.\n\nAyla bekliyor."
     result = _lint(reply, code="tr")
     assert result["counts"]["foreign_short_line"] == 1
     assert 'short English line: "Now the distill."' in result["summary"]
     # Turkish short lines and a lone English word are not.
-    assert "foreign_short_line" not in _counts("Halvar kapıyı açtı.\n\nŞimdi gidelim.\n\nTamam, OK.", code="tr")
+    assert "foreign_short_line" not in _counts("Valdar kapıyı açtı.\n\nŞimdi gidelim.\n\nTamam, OK.", code="tr")
     # An English reply is in its own language.
-    assert "foreign_short_line" not in _counts("Halvar opened the gate.\n\nNow the distill.", code="en")
+    assert "foreign_short_line" not in _counts("Valdar opened the gate.\n\nNow the distill.", code="en")
 
 
 # ---------------------------------------------------------------------------
@@ -557,20 +586,20 @@ def test_names_are_not_repeated_phrases(code: str, line: str, name: str) -> None
 def test_names_are_not_another_language() -> None:
     names = ["The Lady of the Lake", "Knight of the Rose"]
     # The lower-case words that join a name's capitalized words belong to it, with any ending after it.
-    cases = (("Halvar, Lady of the Lake'in kapısında bekledi.", "out_of_language"), ("Lady of the Lake.", "foreign_short_line"))
+    cases = (("Valdar, Lady of the Lake'in kapısında bekledi.", "out_of_language"), ("Lady of the Lake.", "foreign_short_line"))
     for reply, rule in cases:
         assert _counts(reply, code="tr")[rule] == 1
         assert rule not in _counts(reply, code="tr", names=names)
     # Tool descriptions too.
     description = ["Lady of the Lake notu"]
-    assert _counts("Halvar kapıyı açtı.", code="tr", descriptions=description)["out_of_language"] == 1
-    assert "out_of_language" not in _counts("Halvar kapıyı açtı.", code="tr", descriptions=description, names=names)
+    assert _counts("Valdar kapıyı açtı.", code="tr", descriptions=description)["out_of_language"] == 1
+    assert "out_of_language" not in _counts("Valdar kapıyı açtı.", code="tr", descriptions=description, names=names)
     # An English reply naming Turkish places.
     line = "Deniz ve Kum, Taş ile Su."
     assert _counts(line, code="en")["out_of_language"] == 1
     assert "out_of_language" not in _counts(line, code="en", names=["Deniz ve Kum", "Taş ile Su"])
     # Joining words belong to a name only between two of its words.
-    assert _counts("Halvar of the Lake.", code="tr", names=names)["foreign_short_line"] == 1
+    assert _counts("Valdar of the Lake.", code="tr", names=names)["foreign_short_line"] == 1
 
 
 # ---------------------------------------------------------------------------
@@ -585,7 +614,7 @@ def test_names_are_not_another_language() -> None:
             "tr",
             "OOC: zarı tekrar atma lütfen",
             "(OOC: Tamam, sahneyi kaydederken zarı yeniden atmıyorum.)",
-            "Halvar kapıyı açtı ve avluya çıktı.",
+            "Valdar kapıyı açtı ve avluya çıktı.",
             " Kayıtlar tamam.",
             "Kapıyı açıyorum.",
         ),
@@ -593,7 +622,7 @@ def test_names_are_not_another_language() -> None:
             "en",
             "OOC: no reroll please",
             "(OOC: Sure, no reroll; the session log stays as it is.)",
-            "Marta opens the door and steps into the yard.",
+            "Mirla opens the door and steps into the yard.",
             " The session log is updated.",
             "I open the door.",
         ),
@@ -612,8 +641,8 @@ def test_an_ooc_turn_lints_the_prose_outside_the_ooc_note(
 @pytest.mark.parametrize(
     ("code", "reply"),
     [
-        ("tr", "Halvar kapıyı açtı (OOC: bugün 92. gün) ve avluya çıktı."),
-        ("en", "Marta opens the door (OOC: day 92) and steps into the yard."),
+        ("tr", "Valdar kapıyı açtı (OOC: bugün 92. gün) ve avluya çıktı."),
+        ("en", "Mirla opens the door (OOC: day 92) and steps into the yard."),
     ],
 )
 def test_an_ooc_parenthetical_is_not_prose(code: str, reply: str) -> None:
@@ -626,18 +655,18 @@ def test_an_ooc_parenthetical_is_not_prose(code: str, reply: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-PROMPT_ECHO = {"tr": "Halvar'a fenerin kimde olduğunu soruyorum.", "en": "I ask Marta who took the lantern."}
+PROMPT_ECHO = {"tr": "Valdar'a fenerin kimde olduğunu soruyorum.", "en": "I ask Mirla who took the lantern."}
 
 
 @pytest.mark.parametrize(
     ("code", "reply"),
     [
-        ("tr", 'Halvar bir süre sustu. "Fener mi?" diye tekrarlıyor, gözlerini kısarak.'),
-        ("tr", 'Halvar "fener" sözünü yavaşça yineliyor.'),
-        ("en", 'Marta pauses. "The lantern?" she repeats, frowning.'),
-        ("en", 'Marta echoes the word "lantern" under her breath.'),
+        ("tr", 'Valdar bir süre sustu. "Fener mi?" diye tekrarlıyor, gözlerini kısarak.'),
+        ("tr", 'Valdar "fener" sözünü yavaşça yineliyor.'),
+        ("en", 'Mirla pauses. "The lantern?" she repeats, frowning.'),
+        ("en", 'Mirla echoes the word "lantern" under her breath.'),
         # The quotative "diye" marks its clause's words as speech, quoted or not.
-        ("tr", "Fener mi, diye tekrarlıyor Halvar ve gözlerini kısıyor."),
+        ("tr", "Fener mi, diye tekrarlıyor Valdar ve gözlerini kısıyor."),
         # Past-tense narration echoes too.
         ("en", '"The lantern," she echoed, and set the cup down.'),
     ],
@@ -654,7 +683,7 @@ def test_an_npc_echoing_the_players_words(code: str, reply: str) -> None:
         ("en", "I walk into the cave and call out for Nami.", "Your voice echoes through the cave, and something answers from the dark."),
         ("en", "I strike the door again and again.", "Repeated blows splinter the door at last."),
         ("tr", "Kapıyı yumrukluyorum.", "Yumruklarının sesi koridorda tekrarlanıyor, kapı sarsılıyor ama açılmıyor."),
-        ("tr", "Halvar'a fenerin kimde olduğunu soruyorum.", "Kapının gıcırtısı koridorda yineliyor; fener sönmüş."),
+        ("tr", "Valdar'a fenerin kimde olduğunu soruyorum.", "Kapının gıcırtısı koridorda yineliyor; fener sönmüş."),
     ],
 )
 def test_an_echo_verb_without_speech_is_no_npc_echo(code: str, prompt: str, reply: str) -> None:
@@ -673,7 +702,7 @@ def test_an_echo_verb_without_speech_is_no_npc_echo(code: str, prompt: str, repl
         ),
         (
             "en",
-            "I ask Marta who took the lantern.",
+            "I ask Mirla who took the lantern.",
             "The harbor was quiet, the wind was hard and the boats rocked at the pier; the captain checked every line. "
             '"The lantern?" she repeats.',
             '"The lantern?" she repeats',
@@ -688,10 +717,10 @@ def test_the_npc_echo_note_quotes_the_echo(code: str, prompt: str, reply: str, q
     ("code", "reply"),
     [
         # The NPC the Player addressed is named, not echoed.
-        ("tr", "Çan sesi Halvar'ın arkasında yineliyor; avlu boş."),
-        ("en", "Marta pauses. The bell repeats its call over the harbor."),
+        ("tr", "Çan sesi Valdar'ın arkasında yineliyor; avlu boş."),
+        ("en", "Mirla pauses. The bell repeats its call over the harbor."),
         # An echo verb with none of the prompt's words near it.
-        ("tr", "Rüzgâr aynı ıslığı yineliyor; avlu boş, karanlık ve soğuk, kuyunun başında kimse yok. Halvar fenerin camını sildi."),
+        ("tr", "Rüzgâr aynı ıslığı yineliyor; avlu boş, karanlık ve soğuk, kuyunun başında kimse yok. Valdar fenerin camını sildi."),
         ("en", "The gulls repeat their cries over the empty quay, and far off, by the gate, someone lights a lantern."),
     ],
 )
@@ -738,10 +767,10 @@ def test_a_first_sentence_needs_two_prompt_stems_and_a_second_person_verb(code: 
 @pytest.mark.parametrize(
     ("code", "prompt", "reply", "kind"),
     [
-        ("tr", "Halvar'ın yanından ayrılıp kapıya yürüyorum.", '"Bunu sonra konuşuruz," diyorsun. Halvar başını salladı.', "fabricated"),
-        ("tr", '"Yarın gel," diyorum Halvar\'a.', '"Bunu sonra konuşuruz," diyorsun. Halvar başını salladı.', "rewritten"),
-        ("en", "I leave Marta and walk to the door.", '"We talk later," you say. Marta nods.', "fabricated"),
-        ("en", 'I tell Marta, "Come back tomorrow."', '"We talk later," you say. Marta nods.', "rewritten"),
+        ("tr", "Valdar'ın yanından ayrılıp kapıya yürüyorum.", '"Bunu sonra konuşuruz," diyorsun. Valdar başını salladı.', "fabricated"),
+        ("tr", '"Yarın gel," diyorum Valdar\'a.', '"Bunu sonra konuşuruz," diyorsun. Valdar başını salladı.', "rewritten"),
+        ("en", "I leave Mirla and walk to the door.", '"We talk later," you say. Mirla nods.', "fabricated"),
+        ("en", 'I tell Mirla, "Come back tomorrow."', '"We talk later," you say. Mirla nods.', "rewritten"),
     ],
 )
 def test_a_pc_line_the_player_never_wrote(code: str, prompt: str, reply: str, kind: str) -> None:
@@ -755,11 +784,11 @@ def test_a_pc_line_the_player_never_wrote(code: str, prompt: str, reply: str, ki
 @pytest.mark.parametrize(
     ("code", "prompt", "reply"),
     [
-        ("tr", '"Yarın gel," diyorum Halvar\'a.', 'Halvar başını salladı. "Yarın gel," diyorsun ona tekrar.'),
-        ("tr", "Halvar'a yarın gelmesini söylüyorum.", 'Halvar başını salladı. "Yarın gel," diyorsun.'),
-        ("en", 'I tell Marta, "Come back tomorrow."', 'Marta nods slowly. "Come back tomorrow," you say again.'),
+        ("tr", '"Yarın gel," diyorum Valdar\'a.', 'Valdar başını salladı. "Yarın gel," diyorsun ona tekrar.'),
+        ("tr", "Valdar'a yarın gelmesini söylüyorum.", 'Valdar başını salladı. "Yarın gel," diyorsun.'),
+        ("en", 'I tell Mirla, "Come back tomorrow."', 'Mirla nods slowly. "Come back tomorrow," you say again.'),
         # An NPC's line is not the player character's.
-        ("en", "I leave Marta and walk to the door.", 'Marta looks up. "We talk later," she says.'),
+        ("en", "I leave Mirla and walk to the door.", 'Mirla looks up. "We talk later," she says.'),
     ],
 )
 def test_a_pc_line_in_the_players_own_words_passes(code: str, prompt: str, reply: str) -> None:
@@ -774,16 +803,16 @@ def test_a_pc_line_in_the_players_own_words_passes(code: str, prompt: str, reply
 @pytest.mark.parametrize(
     ("code", "description"),
     [
-        ("tr", "Edric notunu güncelle"),
+        ("tr", "Ervin notunu güncelle"),
         ("tr", "Gizli geçidi kaydet"),
         ("tr", "Kapının sırrını sakla"),
-        ("en", "Update Edric's note"),
+        ("en", "Update Ervin's note"),
         ("en", "Record the secret passage"),
     ],
 )
 def test_a_tool_description_with_a_cast_name_or_a_secret_word(code: str, description: str) -> None:
-    reply = {"tr": "Halvar kapıyı açtı.", "en": "Marta opens the door."}[code]
-    result = _lint(reply, code=code, descriptions=[description], cast_names=["Edric"])
+    reply = {"tr": "Valdar kapıyı açtı.", "en": "Mirla opens the door."}[code]
+    result = _lint(reply, code=code, descriptions=[description], cast_names=["Ervin"])
     assert result["counts"]["tool_description_leak"] == 1
     # The note stays generic: the description may hold a protected name.
     assert "1 tool description with a cast name or a secret word" in result["summary"]
@@ -793,15 +822,15 @@ def test_a_tool_description_with_a_cast_name_or_a_secret_word(code: str, descrip
 @pytest.mark.parametrize(("code", "description"), [("tr", "Read the secret notes"), ("tr", "Open the hidden ledger"), ("en", "Gizli geçidi kaydet")])
 def test_english_secret_words_count_in_any_play_language(code: str, description: str) -> None:
     # Tool descriptions are often English; a Turkish game reads English secret words too.
-    reply = {"tr": "Halvar kapıyı açtı.", "en": "Marta opens the door."}[code]
+    reply = {"tr": "Valdar kapıyı açtı.", "en": "Mirla opens the door."}[code]
     expected = 0 if code == "en" else 1
     assert _counts(reply, code=code, descriptions=[description]).get("tool_description_leak", 0) == expected
 
 
-@pytest.mark.parametrize(("code", "description"), [("tr", "Sahneyi kaydet"), ("tr", "Save the scene"), ("en", "Save the scene"), ("en", "Update the edric field")])
+@pytest.mark.parametrize(("code", "description"), [("tr", "Sahneyi kaydet"), ("tr", "Save the scene"), ("en", "Save the scene"), ("en", "Update the ervin field")])
 def test_a_plain_tool_description_passes(code: str, description: str) -> None:
-    reply = {"tr": "Halvar kapıyı açtı.", "en": "Marta opens the door."}[code]
-    assert "tool_description_leak" not in _counts(reply, code=code, descriptions=[description], cast_names=["Edric"])
+    reply = {"tr": "Valdar kapıyı açtı.", "en": "Mirla opens the door."}[code]
+    assert "tool_description_leak" not in _counts(reply, code=code, descriptions=[description], cast_names=["Ervin"])
 
 
 # ---------------------------------------------------------------------------
@@ -822,10 +851,10 @@ def _event(project: Path, transcript: Path) -> dict:
 
 
 def test_the_hook_stores_the_prompt_language_and_never_the_text(campaign: Path, tmp_path: Path) -> None:
-    prompt = "Halvar'a kapıyı kimin kilitlediğini ve neden bu gece kimsenin çıkmadığını soruyorum."
+    prompt = "Valdar'a kapıyı kimin kilitlediğini ve neden bu gece kimsenin çıkmadığını soruyorum."
     earlier = "Kayıtlar tamam. Bir an durdu. Bir an baktı. Bir an bekledi. Bir an sustu."
     reply = (
-        "Halvar kapının önünde durdu ve sana döndü; dudağının kenarı kıvrıldı. Avludaki fenerin ışığı yüzüne "
+        "Valdar kapının önünde durdu ve sana döndü; dudağının kenarı kıvrıldı. Avludaki fenerin ışığı yüzüne "
         "vuruyordu ve uzaktan bir köpeğin havlaması duyuldu, sonra her şey yeniden sessizleşti. Kayıt daha kaldı."
     )
     transcript = tmp_path / "session.jsonl"
@@ -841,7 +870,7 @@ def test_the_hook_stores_the_prompt_language_and_never_the_text(campaign: Path, 
     assert stored["prompt_language"] == "tr" and "prompt_sample" not in stored
     assert stored["tallies"] == {"gesture:lip_corner": 1}
     text = json.dumps(stored, ensure_ascii=False)
-    for piece in (prompt, "Halvar", "fenerin", "kilitlediğini"):
+    for piece in (prompt, "Valdar", "fenerin", "kilitlediğini"):
         assert piece not in text
     last = json.loads((_runtime(campaign) / LINT_LAST).read_text(encoding="utf-8"))
     assert all(len(snippet) <= SNIPPET_CHARS for finding in last["findings"] for snippet in finding["evidence"])
@@ -864,7 +893,7 @@ def _transcript(tmp_path: Path, prompt: str, reply: str, name: str = "session.js
 @pytest.mark.parametrize(
     ("prompt", "note", "prose"),
     [
-        ("OOC: tell me about Marta's past", "(OOC: At fifteen she had a lover, if you want that in her backstory.)", "Marta mends the nets in silence."),
+        ("OOC: tell me about Mirla's past", "(OOC: At fifteen she had a lover, if you want that in her backstory.)", "Mirla mends the nets in silence."),
         (
             "OOC: Ayla'nın geçmişini anlatır mısın?",
             "(OOC: On beş yaşındayken Kerem'e âşık olmuştu, istersen geçmişine ekleriz.)",
@@ -903,20 +932,20 @@ def test_one_prompt_in_another_language_does_not_switch_the_pack(stored: str, pr
 
 
 def test_the_hook_drops_prompt_samples_a_0_3_0_history_kept(campaign: Path, tmp_path: Path) -> None:
-    sample = "Gizli planımı Halvar'a anlatıyorum ve kapıyı kilitliyorum."
+    sample = "Gizli planımı Valdar'a anlatıyorum ve kapıyı kilitliyorum."
     old = [
         {"prompt_uuid": f"p{index}", "prompt_sample": sample, "language": "tr", "counts": {}, "fingerprint": [], "trigrams": []}
         for index in range(3)
     ]
     _write_jsonl(_runtime(campaign) / LINT_HISTORY, old)
-    record = run_hook(_event(tmp_path, _transcript(tmp_path, "Evet.", "Halvar başını kaldırdı.")))
+    record = run_hook(_event(tmp_path, _transcript(tmp_path, "Evet.", "Valdar başını kaldırdı.")))
     assert record is not None and (record["language"], record["language_source"]) == ("tr", "prompts")
     raw = (_runtime(campaign) / LINT_HISTORY).read_text(encoding="utf-8")
-    assert "prompt_sample" not in raw and "Gizli" not in raw and "Halvar" not in raw
+    assert "prompt_sample" not in raw and "Gizli" not in raw and "Valdar" not in raw
     history = read_jsonl(_runtime(campaign) / LINT_HISTORY)
     assert len(history) == 4 and [row["prompt_language"] for row in history[:3]] == ["tr"] * 3
     # Later runs append as before.
-    run_hook(_event(tmp_path, _transcript(tmp_path, "Hayır.", "Halvar kapıyı kapattı.", "next.jsonl")))
+    run_hook(_event(tmp_path, _transcript(tmp_path, "Hayır.", "Valdar kapıyı kapattı.", "next.jsonl")))
     assert len(read_jsonl(_runtime(campaign) / LINT_HISTORY)) == 5
 
 

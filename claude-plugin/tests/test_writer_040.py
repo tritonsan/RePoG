@@ -63,19 +63,19 @@ def _fake_check(monkeypatch: pytest.MonkeyPatch, findings: list[dict]) -> None:
 # ---------------------------------------------------------------------------
 
 
-STATS = 'player:\n  stats:\n    Algı: 3\n    "Sokak Zekâsı": 2\n    Güç: 1\n'
+STATS = 'player:\n  stats:\n    Sabır: 3\n    "Kılıç Ustalığı": 2\n    Güç: 1\n'
 
 
 def test_key_paths_accept_unicode_identifiers_and_quoted_keys() -> None:
     result = owner_ops.apply_yaml_ops(
         STATS,
-        [{"op": "set", "values": {"player.stats.Algı": 4, 'player.stats."Sokak Zekâsı"': 5}}],
+        [{"op": "set", "values": {"player.stats.Sabır": 4, 'player.stats."Kılıç Ustalığı"': 5}}],
         label="m",
     )
-    assert result == 'player:\n  stats:\n    Algı: 4\n    "Sokak Zekâsı": 5\n    Güç: 1\n'
+    assert result == 'player:\n  stats:\n    Sabır: 4\n    "Kılıç Ustalığı": 5\n    Güç: 1\n'
 
 
-@pytest.mark.parametrize("key", ["player.stats.", "player..stats", 'player.stats."unclosed', "player.stats.Sokak Zekâsı"])
+@pytest.mark.parametrize("key", ["player.stats.", "player..stats", 'player.stats."unclosed', "player.stats.Kılıç Ustalığı"])
 def test_malformed_key_paths_are_refused(key: str) -> None:
     with pytest.raises(owner_ops.OwnerOpError, match="dot-separated keys"):
         owner_ops.apply_yaml_ops(STATS, [{"op": "set", "key": key, "value": 1}], label="m")
@@ -486,7 +486,10 @@ def test_an_existing_history_receives_the_folded_entries(campaign: Path) -> None
     rpg_state.commit_durable(campaign, _note_turn(entries))
     note = _read(campaign, "characters/ilse.md")
     assert note.count("## History") == 1
-    assert "- Day 0: was born.\n- Day 5: event 5.\n- Day 6: event 6.\n\n## Agency Card" in note
+    history = note.split("## History", 1)[1].split("## Agency Card", 1)[0]
+    # The replaced Now lines are kept as superseded values, then the fold adds the overflow.
+    assert history.index("- Day 0: was born.") < history.index("Now: Day 1: arrived at the dock.")
+    assert history.rstrip().endswith("- Day 5: event 5.\n- Day 6: event 6.")
 
 
 def test_undated_text_over_budget_warns_without_moving_anything(campaign: Path) -> None:
@@ -494,7 +497,10 @@ def test_undated_text_over_budget_warns_without_moving_anything(campaign: Path) 
     long_text = "She watches the harbour. " * 40
     result = rpg_state.commit_durable(campaign, _note_turn(long_text))
     assert "now_overflow" in _rules(result) and "now_overflow_folded" not in _rules(result)
-    assert "## History" not in _read(campaign, "characters/ilse.md")
+    # Nothing of the new text moves; only the replaced lines are kept as superseded values.
+    history = _read(campaign, "characters/ilse.md").split("## History", 1)[1].split("## Agency Card", 1)[0]
+    assert "She watches the harbour" not in history
+    assert all(line.startswith("- until r1") for line in history.splitlines() if line.startswith("- "))
 
 
 def test_appending_to_now_is_the_cheap_way_to_add_an_entry(campaign: Path) -> None:
@@ -1051,10 +1057,10 @@ def test_new_note_advisory_uses_the_campaign_stat_scale(campaign: Path) -> None:
 
     profile = _read(campaign, "play_profile.yaml")
     _write(campaign, "play_profile.yaml", profile + "mechanics:\n  resolution_grounding: numeric\n")
-    note = "# Branak\n\nTier: T2\n\n## Stats (Numeric Grounding Only)\n\n- Güç: 9\n"
+    note = "# Brovak\n\nTier: T2\n\n## Stats (Numeric Grounding Only)\n\n- Güç: 9\n"
 
     def out_of_range() -> bool:
-        findings = rpg_state._note_findings(campaign, "characters/branak.md", note)
+        findings = rpg_state._note_findings(campaign, "characters/brovak.md", note)
         return any("mechanic_stat_out_of_range" in item["message"] for item in findings)
 
     assert out_of_range(), "without a declared scale the 1-5 default applies"

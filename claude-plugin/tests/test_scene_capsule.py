@@ -68,7 +68,7 @@ KNOWLEDGE = """# Knowledge Boundaries
 - Suspicion fact ids:
 - Knows: the courier's face.
 """
-LEGACY_NOTE = """# Corran
+LEGACY_NOTE = """# Torran
 
 ## Agency Card
 
@@ -190,7 +190,7 @@ def _names(campaign: Path, text: str) -> list[str]:
     return scene_capsule.names_in_text(campaign, text)
 
 
-def _roll(campaign: Path, roll_id: str, *, actor: str = "Marcus", axis: str = "street_sense", difficulty: int = 6) -> dict[str, Any]:
+def _roll(campaign: Path, roll_id: str, *, actor: str = "Mathis", axis: str = "harbor_sense", difficulty: int = 6) -> dict[str, Any]:
     call = {"actor": actor, "axis": axis, "value": 3, "difficulty": difficulty, "stakes": "the bait is seen through"}
     return roll_dice.roll_call(campaign, {"roll_id": roll_id, "die": "1d6", "call": call})
 
@@ -397,12 +397,12 @@ def test_full_distill_due_line(campaign: Path, policy: str, turns: int, line: st
 def test_core_fields_relationship_and_knowledge_lines(campaign: Path) -> None:
     _character(
         campaign,
-        "edric",
-        "Edric",
+        "ervin",
+        "Ervin",
         core={
             "Status": "alive",
             "Pronouns and address": 'he; apprentices call him "Usta"',
-            "Kin": "Ilse (sister, dead), Bram (father, alive)",
+            "Kin": "Ilse (sister, dead), Brek (father, alive)",
             "Role": "miller",
             "Home": "the mill",
             "Speaks": "Common, blunt; calls Mira by name",
@@ -415,33 +415,33 @@ def test_core_fields_relationship_and_knowledge_lines(campaign: Path) -> None:
         "# Relationship Map\n\nAs of revision: 0\n\n"
         "| From | Direction | To | Relation | Status | Trust / debt / tension | Knowledge asymmetry |\n"
         "| --- | --- | --- | --- | --- | --- | --- |\n"
-        f"| Mira | -> | Edric | ally | active | {'owes a favour ' * 20}| none |\n"
-        "| Edric | -> | Courier | fears | active | debt | none |\n",
+        f"| Mira | -> | Ervin | ally | active | {'owes a favour ' * 20}| none |\n"
+        "| Ervin | -> | Courier | fears | active | debt | none |\n",
     )
-    _write(campaign / "knowledge_boundaries.md", "# Knowledge Boundaries\n\n## NPC Knowledge\n\n### Edric\n\n- Knows: who set the fire.\n")
-    block = _block(_build(campaign, "I ask the Miller about the fire."), "Edric")
+    _write(campaign / "knowledge_boundaries.md", "# Knowledge Boundaries\n\n## NPC Knowledge\n\n### Ervin\n\n- Knows: who set the fire.\n")
+    block = _block(_build(campaign, "I ask the Miller about the fire."), "Ervin")
     assert block[:8] == [
-        "- Edric (characters/edric.md)",
+        "- Ervin (characters/ervin.md)",
         "  Status: alive",
         '  Pronouns and address: he; apprentices call him "Usta"',
-        "  Kin: Ilse (sister, dead), Bram (father, alive)",
+        "  Kin: Ilse (sister, dead), Brek (father, alive)",
         "  Role: miller",
         "  Home: the mill",
         "  Speaks: Common, blunt; calls Mira by name",
         "  Now: Back in town; the mill burned.",
     ]
     relation = block[8]
-    assert relation.startswith("  Rel: Mira -> Edric: ally; active; owes a favour")
+    assert relation.startswith("  Rel: Mira -> Ervin: ally; active; owes a favour")
     assert relation.endswith("…") and len(relation.split("; ", 2)[2]) <= scene_capsule.RELATION_CHARS
     assert block[9:] == ["  Knowledge: Knows: who set the fire."]
     assert "Tier:" not in "\n".join(block)  # Core replaces the legacy lines
 
 
 def test_legacy_note_falls_back_to_tier_agency_card_and_last_state(campaign: Path) -> None:
-    _write(campaign / "characters" / "corran.md", LEGACY_NOTE)
-    _present(campaign, "Corran")
-    assert _block(_build(campaign), "Corran") == [
-        "- Corran (characters/corran.md)",
+    _write(campaign / "characters" / "torran.md", LEGACY_NOTE)
+    _present(campaign, "Torran")
+    assert _block(_build(campaign), "Torran") == [
+        "- Torran (characters/torran.md)",
         "  Tier: T3",
         "  Voice rhythm: clipped",
         "  Social tactic: flattery",
@@ -455,10 +455,10 @@ CORE_BLOCK = "## Core\n\n- Status: alive\n- Kin: Ilse (sister, dead)\n- Role: sm
 
 
 def test_a_core_view_keeps_the_hard_boundary_and_a_voice_rhythm_without_speaks(campaign: Path) -> None:
-    path = _write(campaign / "characters" / "corran.md", LEGACY_NOTE.replace("## Agency Card", CORE_BLOCK + "## Agency Card"))
-    _present(campaign, "Corran")
-    assert _block(_build(campaign), "Corran") == [
-        "- Corran (characters/corran.md)",
+    path = _write(campaign / "characters" / "torran.md", LEGACY_NOTE.replace("## Agency Card", CORE_BLOCK + "## Agency Card"))
+    _present(campaign, "Torran")
+    assert _block(_build(campaign), "Torran") == [
+        "- Torran (characters/torran.md)",
         "  Status: alive",
         "  Kin: Ilse (sister, dead)",
         "  Role: smith",
@@ -470,8 +470,8 @@ def test_a_core_view_keeps_the_hard_boundary_and_a_voice_rhythm_without_speaks(c
     delta = _build(campaign)
     # Speaks now says how he talks, so the voice rhythm leaves the view; it is
     # still on the card, so it is not reported as gone.
-    assert _block(delta, "Corran") == [
-        "- Corran (characters/corran.md): changed lines only",
+    assert _block(delta, "Torran") == [
+        "- Torran (characters/torran.md): changed lines only",
         "  Status: alive",
         "  Kin: Ilse (sister, dead)",
         '  Speaks: Common, gruff; calls Mira "girl"',
@@ -480,16 +480,16 @@ def test_a_core_view_keeps_the_hard_boundary_and_a_voice_rhythm_without_speaks(c
 
 
 def test_a_legacy_note_that_gains_a_core_block_is_shown_whole_once(campaign: Path) -> None:
-    path = _write(campaign / "characters" / "corran.md", LEGACY_NOTE)
-    _present(campaign, "Corran")
+    path = _write(campaign / "characters" / "torran.md", LEGACY_NOTE)
+    _present(campaign, "Torran")
     _build(campaign)
     # The curator adds a Core block and folds the stacked states into one Now section.
     _replace(path, "## Agency Card", CORE_BLOCK + "## Agency Card")
     _replace(path, "## Current State (day 22)\n\nGuarding the mill.\n\n## State On Day 72\n", "## Now\n")
     delta = _build(campaign)
     assert _is_delta(delta)
-    assert _block(delta, "Corran") == [
-        "- Corran (characters/corran.md)",
+    assert _block(delta, "Torran") == [
+        "- Torran (characters/torran.md)",
         "  Status: alive",
         "  Kin: Ilse (sister, dead)",
         "  Role: smith",
@@ -502,12 +502,12 @@ def test_a_legacy_note_that_gains_a_core_block_is_shown_whole_once(campaign: Pat
 
 
 def test_a_note_that_loses_its_core_block_marks_only_fields_gone_from_the_note(campaign: Path) -> None:
-    path = _write(campaign / "characters" / "corran.md", LEGACY_NOTE.replace("## Agency Card", CORE_BLOCK + "## Agency Card"))
-    _present(campaign, "Corran")
+    path = _write(campaign / "characters" / "torran.md", LEGACY_NOTE.replace("## Agency Card", CORE_BLOCK + "## Agency Card"))
+    _present(campaign, "Torran")
     _build(campaign)
     _replace(path, CORE_BLOCK, "## Notes\n\n- Role: smith\n\n")  # the role is still written down
-    assert _block(_build(campaign), "Corran") == [
-        "- Corran (characters/corran.md)",
+    assert _block(_build(campaign), "Torran") == [
+        "- Torran (characters/torran.md)",
         "  Tier: T3",
         "  Voice rhythm: clipped",
         "  Social tactic: flattery",
@@ -541,8 +541,8 @@ def test_a_note_that_cannot_be_read_claims_nothing_gone(campaign: Path, monkeypa
 
 
 def test_now_section_wins_over_stacked_legacy_sections(campaign: Path) -> None:
-    _character(campaign, "edric", "Edric", now="At the gate.", extra="\n## Current State (day 22)\n\nGuarding the mill.\n")
-    text = _build(campaign, "Edric?")
+    _character(campaign, "ervin", "Ervin", now="At the gate.", extra="\n## Current State (day 22)\n\nGuarding the mill.\n")
+    text = _build(campaign, "Ervin?")
     assert "  Now: At the gate." in text and "Guarding the mill" not in text
 
 
@@ -575,13 +575,13 @@ def test_cast_is_capped_at_eight_in_scope_order(campaign: Path) -> None:
 
 
 def test_dead_kin_line_survives_every_cut_verbatim(campaign: Path) -> None:
-    kin = "Ilse (sister, dead), Bram (father, alive), Ayşe (annesi, öldü)"
-    titles = ["Edric"] + [f"Keeper {letter}" for letter in "ABCDEFG"]
+    kin = "Ilse (sister, dead), Brek (father, alive), Ayşe (annesi, öldü)"
+    titles = ["Ervin"] + [f"Keeper {letter}" for letter in "ABCDEFG"]
     knowledge = "".join(f"### {title}\n\n- Knows: {'a long rumour about the river ' * 20}\n\n" for title in titles)
     _write(campaign / "knowledge_boundaries.md", f"# Knowledge Boundaries\n\n## NPC Knowledge\n\n{knowledge}")
     for index, title in enumerate(titles):
         core = {"Status": "alive", "Role": "watcher " * 30, "Speaks": "plainly " * 30}
-        if title == "Edric":
+        if title == "Ervin":
             core["Kin"] = kin
         _character(campaign, f"n{index}", title, core=core, now="Watches the river. " * 100)
     _present(campaign, *titles)
@@ -744,11 +744,11 @@ def test_a_present_member_without_a_note_shows_relation_and_knowledge(campaign: 
 
 
 def test_a_knowledge_heading_for_someone_else_is_not_used(campaign: Path) -> None:
-    _character(campaign, "n1", "Tobin")
-    _write(campaign / "knowledge_boundaries.md", "# Knowledge Boundaries\n\n## NPC Knowledge\n\n### Tobin Marsh\n\n- Knows: the smuggler's route.\n")
-    assert "smuggler" not in _build(campaign, "Tobin?")
-    _write(campaign / "knowledge_boundaries.md", "# Knowledge Boundaries\n\n## NPC Knowledge\n\n### Tobin (the smith)\n\n- Knows: the forge debts.\n")
-    assert "  Knowledge: Knows: the forge debts." in _build(campaign, "Tobin?", full=True)
+    _character(campaign, "n1", "Tavin")
+    _write(campaign / "knowledge_boundaries.md", "# Knowledge Boundaries\n\n## NPC Knowledge\n\n### Tavin Marsh\n\n- Knows: the smuggler's route.\n")
+    assert "smuggler" not in _build(campaign, "Tavin?")
+    _write(campaign / "knowledge_boundaries.md", "# Knowledge Boundaries\n\n## NPC Knowledge\n\n### Tavin (the smith)\n\n- Knows: the forge debts.\n")
+    assert "  Knowledge: Knows: the forge debts." in _build(campaign, "Tavin?", full=True)
 
 
 def test_a_note_with_crlf_line_ends_and_stray_bytes_still_shows(campaign: Path) -> None:
@@ -770,16 +770,16 @@ def test_a_note_with_crlf_line_ends_and_stray_bytes_still_shows(campaign: Path) 
 def test_turkish_folding_keeps_dotted_and_dotless_i_apart(campaign: Path) -> None:
     _profile(campaign, "narration:\n  language: tr\n")
     # Stems too short to match on their own, so only the titles decide.
-    for stem, title in (("c1", "İrem"), ("c2", "Ilse"), ("c3", "Halvar")):
+    for stem, title in (("c1", "İrem"), ("c2", "Ilse"), ("c3", "Valdar")):
         _character(campaign, stem, title)
     assert _names(campaign, "irem nerede?") == ["İrem"]
     assert _names(campaign, "İREM'i gördün mü?") == ["İrem"]
     assert _names(campaign, "İLSE geldi mi?") == []  # İ folds to i, Ilse's I folds to ı
     assert _names(campaign, "ILSE geldi mi?") == ["Ilse"]
-    assert _names(campaign, "HALVAR'ın oğlu geldi") == ["Halvar"]
-    assert _names(campaign, "Halvarlar geldi") == []  # not a whole word
-    text = _build(campaign, "irem ile HALVAR konuşuyor.")
-    assert "[cast] in scope: İrem (mentioned), Halvar (mentioned)" in text
+    assert _names(campaign, "VALDAR'ın oğlu geldi") == ["Valdar"]
+    assert _names(campaign, "Valdarlar geldi") == []  # not a whole word
+    text = _build(campaign, "irem ile VALDAR konuşuyor.")
+    assert "[cast] in scope: İrem (mentioned), Valdar (mentioned)" in text
 
 
 def test_an_ascii_file_stem_matches_a_name_typed_without_turkish_letters(campaign: Path) -> None:
@@ -825,25 +825,25 @@ def test_place_and_faction_names_are_matched_too(campaign: Path) -> None:
 
 
 def test_prompt_names_carry_over_exactly_one_turn(campaign: Path) -> None:
-    _character(campaign, "edric", "Edric")
-    assert "[cast] in scope: Edric (mentioned)" in _build(campaign, "I call Edric over.")
+    _character(campaign, "ervin", "Ervin")
+    assert "[cast] in scope: Ervin (mentioned)" in _build(campaign, "I call Ervin over.")
     settings = runtime_settings(campaign)
     preview, _ = scene_capsule.compose(campaign, "What does he say?", session_id=SESSION, settings=settings, full=True)
-    assert "[cast] in scope: Edric (mentioned)" in preview  # still in scope one turn later
+    assert "[cast] in scope: Ervin (mentioned)" in preview  # still in scope one turn later
     second = _build(campaign, "What does he say?")
     assert second.splitlines()[1:] == ["Delta: nothing changed since the last capsule."]  # same cast, nothing resent
     third = _build(campaign, "I wait.")
-    assert "Edric" not in third and "[cast] nobody present or named." in third
+    assert "Ervin" not in third and "[cast] nobody present or named." in third
 
 
 def test_remember_names_adds_reply_names_to_the_next_scope(campaign: Path) -> None:
-    _character(campaign, "edric", "Edric")
+    _character(campaign, "ervin", "Ervin")
     _build(campaign, "Hello.")
-    scene_capsule.remember_names(campaign, SESSION, ["Edric", "", "x" * 200, 7])  # type: ignore[list-item]
+    scene_capsule.remember_names(campaign, SESSION, ["Ervin", "", "x" * 200, 7])  # type: ignore[list-item]
     text = _build(campaign, "And then?")
-    assert "[cast] in scope: Edric (mentioned)" in text
-    assert "- Edric (characters/edric.md)" in text
-    assert _names(campaign, "Edric and the witness talk.") == ["Edric", "Witness"]
+    assert "[cast] in scope: Ervin (mentioned)" in text
+    assert "- Ervin (characters/ervin.md)" in text
+    assert _names(campaign, "Ervin and the witness talk.") == ["Ervin", "Witness"]
 
 
 def test_first_names_match_with_turkish_casing_and_suffixes(campaign: Path) -> None:
@@ -1001,7 +1001,7 @@ def test_directive_scoping_global_scene_entity_and_place(campaign: Path) -> None
         ("D-002", "scene:dock-interview", "Mention gulls only when they matter.", "active"),
         ("D-003", "scene:night-market", "Market noise stays low.", "active"),
         ("D-004", "entity:Witness", "The witness speaks formally.", "active"),
-        ("D-005", "entity:Edric", "Edric never jokes.", "active"),
+        ("D-005", "entity:Ervin", "Ervin never jokes.", "active"),
         ("D-006", "entity:Old Dock", "The dock smells of tar.", "active"),
         ("D-007", "entity:Harbor", "Ships stay offshore.", "active"),
         ("D-008", "entity:Dock Guild", "Guild members wear grey.", "active"),
@@ -1021,8 +1021,8 @@ def test_directive_scoping_global_scene_entity_and_place(campaign: Path) -> None
     assert shown("The Dock Guild sends word.") == ["D-008", "D-007", "D-006", "D-004", "D-002", "D-001"]
     assert shown("I wait.") == ["D-008", "D-006", "D-004", "D-002", "D-001"]
     assert shown("I wait.") == ["D-006", "D-004", "D-002", "D-001"]
-    text = _build(campaign, "Edric?", full=True)
-    assert "- D-008" not in text and "- D-005" not in text  # no Edric note: nobody by that name is in scope
+    text = _build(campaign, "Ervin?", full=True)
+    assert "- D-008" not in text and "- D-005" not in text  # no Ervin note: nobody by that name is in scope
     assert "- D-006 (entity:Old Dock): The dock smells of tar." in text
     for hidden in ("D-003", "D-009", "D-010", "D-NNN"):
         assert hidden not in text
@@ -1096,7 +1096,7 @@ def test_open_roll_receipts_are_listed_until_consumed(campaign: Path) -> None:
     _roll(campaign, "door-kick", actor="Mira", axis="power", difficulty=4)
     roll_dice.mark_consumed(campaign, ["door-kick"], 1)
     text = _build(campaign)
-    assert f"[rolls]\n- roll bait-feint (Marcus street_sense vs 6): {receipt['band']}, not yet committed" in text
+    assert f"[rolls]\n- roll bait-feint (Mathis harbor_sense vs 6): {receipt['band']}, not yet committed" in text
     assert "door-kick" not in text
     roll_dice.mark_consumed(campaign, ["bait-feint"], 1)
     delta = _build(campaign)
@@ -1311,14 +1311,14 @@ def test_thirty_named_notes_and_a_300_kb_knowledge_file_build_under_a_second(cam
 def test_missing_files_never_raise(tmp_path: Path) -> None:
     bare = tmp_path / "bare"
     bare.mkdir()
-    text = scene_capsule.build_capsule(bare, "Hello Edric", session_id="s", settings={})
+    text = scene_capsule.build_capsule(bare, "Hello Ervin", session_id="s", settings={})
     assert text.splitlines()[0] == "RePoG capsule — rev ? · day ? phase ? · ? · scene ? · order: reads and rolls → commit every changed fact → whole reply last"
     ghost = tmp_path / "ghost"
     assert scene_capsule.build_capsule(ghost, "Hello", session_id="s", settings={}).startswith("RePoG capsule")
     scene_capsule.reset(ghost)
     scene_capsule.reset(ghost, "s")
-    scene_capsule.remember_names(ghost, "s", ["Edric"])
-    assert scene_capsule.names_in_text(ghost, "Edric") == []
+    scene_capsule.remember_names(ghost, "s", ["Ervin"])
+    assert scene_capsule.names_in_text(ghost, "Ervin") == []
     assert not ghost.exists()
 
 

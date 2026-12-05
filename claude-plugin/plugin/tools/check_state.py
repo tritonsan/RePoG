@@ -3237,7 +3237,8 @@ def _ledger_contains(campaign_path: Path, name: str) -> bool:
     path = campaign_path / "creation_ledger.md"
     if not path.is_file():
         return False
-    return bool(re.search(rf"(?im)^-\s+{re.escape(name)}(?:\s|:|/)", path.read_text(encoding="utf-8")))
+    # The template writes ledger lines as "- `Name | type | ...`"; the backtick is optional.
+    return bool(re.search(rf"(?im)^-\s+`?{re.escape(name)}(?:\s|:|/|\|)", path.read_text(encoding="utf-8")))
 
 
 def _check_dashboard(campaign_path: Path, findings: list[dict]) -> None:
@@ -4982,6 +4983,11 @@ def _check_campaign(
             runtime_checks.check_profile(profile_text, profile_path, add)
             runtime_checks.check_rolls(campaign_path, profile_text, profile_path, add)
         runtime_checks.check_notes(campaign_path, present_npcs, add)
+        runtime_checks.check_cards(campaign_path, add)
+        runtime_checks.check_rows(campaign_path, add)
+        runtime_checks.check_places(campaign_path, add)
+        runtime_checks.check_tiers(campaign_path, add)
+        runtime_checks.check_frame(campaign_path, add)
         findings.extend(
             _content_checks().check_campaign_content(
                 campaign_path,

@@ -31,9 +31,13 @@ installation walkthrough is included below.
 ## Claude Code Plugin
 
 The `claude-plugin/` folder holds RePoG as a Claude Code plugin (version
-0.4.1). It runs the same kind of campaign with extra runtime help: a scene
+0.6.4). It runs the same kind of campaign with extra runtime help: a scene
 note before each turn, a check of each reply, logged dice rolls and smaller
-saves. Install it in Claude Code with:
+saves. Its records also keep up with long campaigns: a replaced fact moves to
+its card's history, cards and table rows that fall behind play are refreshed
+at the next distill, notes that play keeps returning to move up a tier, and a
+regular continuity audit settles contradictions from the records instead of
+asking the player. Install it in Claude Code with:
 
 ```
 claude plugin marketplace add tritonsan/RePoG
@@ -422,6 +426,16 @@ second game engine.
 - `campaign/`: this RPG or Companion's readable memory, optional RPG
   Dashboard, and independent optional light Companion View.
 - `tools/`: small local checks, snapshots, mechanics, and style helpers.
+
+## Contributing
+
+Contributions are welcome, especially from native speakers who can improve a
+language pack and from people who enjoy researching a setting for a world
+package. Start with the
+[contributing guide](https://github.com/tritonsan/RePoG/blob/main/CONTRIBUTING.md),
+which lists the easiest ways in.
+
+## License
 
 RePoG is licensed under the Apache License, Version 2.0. See [`LICENSE`](LICENSE).
 Bundled third-party components and their retained licenses are listed in

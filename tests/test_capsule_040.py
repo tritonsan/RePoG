@@ -62,7 +62,7 @@ As of revision: {stamp}
 
 - Hard boundary: never lends to pirates
 - Voice rhythm: clipped
-- Current mundane task: pays Halloway every week
+- Current mundane task: pays Hartwell every week
 """
 
 
@@ -300,7 +300,7 @@ KNOWLEDGE = """# Knowledge Boundaries
 - Explicitly unknown fact ids: none
 - Must-not-imply fact ids:
 
-### Edric
+### Ervin
 
 - Explicitly unknown fact ids: K-020
 """
@@ -309,14 +309,14 @@ KNOWLEDGE = """# Knowledge Boundaries
 def test_present_people_get_what_they_do_not_know(campaign: Path) -> None:
     _write(campaign / "knowledge_boundaries.md", KNOWLEDGE)
     _write(campaign / "characters" / "ilse.md", "# Ilse\n\n## Core\n\n- Status: alive\n")
-    _write(campaign / "characters" / "edric.md", "# Edric\n\n## Core\n\n- Status: alive\n")
+    _write(campaign / "characters" / "ervin.md", "# Ervin\n\n## Core\n\n- Status: alive\n")
     _present(campaign, "Ilse", "Witness")
-    text = _build(campaign, "Edric watches from the door.")  # Edric is only mentioned
+    text = _build(campaign, "Ervin watches from the door.")  # Ervin is only mentioned
     assert "[knowledge]\n- Ilse does not know: K-010 (the fruit); K-011; K-012 (+1 more)\n" in text + "\n"
-    assert "Witness does not know" not in text and "Edric does not know" not in text
+    assert "Witness does not know" not in text and "Ervin does not know" not in text
 
     _replace(campaign / "knowledge_boundaries.md", "K-010 (the fruit), K-011; K-012", "K-011")
-    delta = _build(campaign, "Edric watches from the door.")
+    delta = _build(campaign, "Ervin watches from the door.")
     assert "- Ilse does not know: K-011; K-010; K-013 (the heir)" in delta and "knowledge" in delta.splitlines()[1]
 
     _replace(campaign / "knowledge_boundaries.md", "- Explicitly unknown fact ids: K-011\n- Must-not-imply fact ids: K-010, K-013 (the heir)\n", "")

@@ -253,8 +253,8 @@ accepts `"current"`: `{"operation_id": "distill-14",
 "expected_continuity_revision": "current", "trigger": "session end", ...}`.
 
 Key paths take Unicode names, and a quoted segment when a name has spaces:
-`{"op": "set", "values": {"player.stats.Algı": 4,
-"player.stats.\"Sokak Zekâsı\"": 3}}`; a number stays a number.
+`{"op": "set", "values": {"player.stats.Sabır": 4,
+"player.stats.\"Kılıç Ustalığı\"": 3}}`; a number stays a number.
 `--input-file` reads UTF-8 with or without a BOM; other bytes are decoded as
 cp1254, then latin-1, with an `input_decoded_<codec>` warning: check the saved
 text when one appears.
