@@ -552,6 +552,9 @@ WORK_SPAN_HISTORY_TR = (
         ("- She worked at the Yellow Stork Inn from fifteen to twenty-two; she became Orven's lover only at nineteen.", False),
         ("- Yirmi iki yaşında gemiden ayrıldı; ilk sevgilisi on beş yaşındayken olmuştu.", True),
         ("- At twenty-two she left the ship; she had taken her first lover at fifteen.", True),
+        # A person's genitive in front of the span is no date; a month's is.
+        ("- Tamsel, Yelsu'nun on beşinden yirmi iki yaşına kadar Orven'in sevgilisi olduğunu biliyor.", True),
+        ("- Ekim'in on beşinden yirmi ikisine kadar sevgilisinin evinde kaldı.", False),
     ],
 )
 def test_minor_romance_history_reads_the_closest_age_of_each_term(campaign: Path, history: str, flagged: bool) -> None:

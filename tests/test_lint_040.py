@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import presentation_lint
-from lang_pack import available_codes, load_pack
+from lang_pack import all_packs, available_codes, load_pack, minor_romance
 from presentation_lint import (
     LINT_HISTORY,
     LINT_LAST,
@@ -196,6 +196,26 @@ WORK_SPAN_KNOWLEDGE_TR = (
     "yıllarda kâhya olduğunu, on dokuz yaşından itibaren de sevgilisi olduğunu biliyor."
 )
 WORK_SPAN_EN = "She worked at the Yellow Stork Inn from fifteen to twenty-two; she became Orven's lover only at nineteen."
+# A person's genitive in front of a span that ends in "yaşına" is no date: (line, the age span read).
+GENITIVE_SPANS_TR = [
+    ("Tamsel, Yelsu'nun on beşinden yirmi iki yaşına kadar Orven'in sevgilisi olduğunu biliyor.", "on beşinden yirmi iki yaşına"),
+    ("Yelsu’nun on beşinden yirmi iki yaşına kadar Orven'in sevgilisi olduğunu herkes biliyordu.", "on beşinden yirmi iki yaşına"),
+    ("Tamsel'in on altısından yirmi yaşına kadar Orven'le sevgili olduğu söylenir.", "on altısından yirmi yaşına"),
+    ("Orven'in 15'inden 22 yaşına kadar Yelsu'yla nişanlı olduğunu biliyorlar.", "15'inden 22 yaşına"),
+    ("Yelsu'nun on dördünden yirmi yaşına dek Orven'e aşık olduğu yazıyor.", "on dördünden yirmi yaşına"),
+]
+# Days of the month: a month or "ayın" in front, and a span of days ends in a bare number ("yirmi ikisine").
+DATES_TR = [
+    "Ayın on beşinden yirmi ikisine kadar sevgilisiyle limanda kaldı.",
+    "Mart'ın on beşinde Orven'le evlendiler.",
+    "Ekim'in on beşinden yirmi ikisine kadar sevgilisinin evinde kaldı.",
+    "Hasat Ayı'nın on beşinden yirmi ikisine kadar limanda sevgilisini bekledi.",
+    "Kasım’ın on altısında sevgilisine bir mektup yazdı.",
+    "Şubat'ın on dördünden on dokuzuna kadar nişanlısıyla limanda kaldı.",
+    # A date in front of an age is no span: only "yirmi yaşındaki" is an age.
+    "Ekim'in on beşinden yirmi yaşındaki sevgilisinin düğününe kadar limanda kaldı.",
+    "Ayın on beşinden yirmi iki yaşındaki nişanlısının dönüşüne kadar limanda bekledi.",
+]
 CLOSEST_ADULT = [
     ("tr", WORK_SPAN_TR),
     ("tr", WORK_SPAN_KNOWLEDGE_TR),
@@ -212,12 +232,15 @@ CLOSEST_MINOR = [
     # A span that starts under 18 is one expression, read from its first age.
     ("tr", "On beşinden yirmi iki yaşına kadar Orven'in sevgilisiydi."),
     ("en", "From fifteen to twenty-two she was his lover."),
+    # The same span after a person's genitive.
+    *(("tr", text) for text, _ in GENITIVE_SPANS_TR),
 ]
 NOT_THE_AGE_RULE = [
     # Days of the month and clock times.
     ("tr", "Ayın on beşinde evlendiler."),
     ("tr", "Şubatın on dördünde sevgilisine bir kolye aldı."),
     ("tr", "Ayın onunda evlendiler ve limana döndüler."),
+    *(("tr", text) for text in DATES_TR),
     ("en", "At 11 p.m. she kissed him goodnight at the door."),
     ("en", "At 2 a.m. the lovers finally slept."),
     ("en", "At 12 noon the bride arrived at the chapel."),
@@ -254,6 +277,12 @@ def test_an_adult_age_closer_to_the_term_than_the_childhood_age_wins(code: str, 
 @pytest.mark.parametrize(("code", "reply"), NOT_THE_AGE_RULE)
 def test_dates_clock_times_idioms_and_family_kisses_are_not_the_age_rule(code: str, reply: str) -> None:
     assert "minor_sexual_proximity" not in _counts(reply, code=code)
+
+
+@pytest.mark.parametrize(("text", "age"), GENITIVE_SPANS_TR)
+def test_a_span_after_a_persons_genitive_reads_from_its_first_age(text: str, age: str) -> None:
+    ((found, _),) = minor_romance(text, all_packs(load_pack("tr")))
+    assert text[found[0] : found[1]] == age
 
 
 @pytest.mark.parametrize(
