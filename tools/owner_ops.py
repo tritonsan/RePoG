@@ -37,8 +37,8 @@ FENCE_RE = re.compile(r"^[ \t]*(```|~~~)")
 TABLE_SEPARATOR_RE = re.compile(r"^\|?[ \t]*:?-{3,}:?[ \t]*(\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$")
 PLACEHOLDER_RE = re.compile(r"\{\{\s*(revision|next_id:([A-Za-z][A-Za-z0-9_]{0,31}))\s*\}\}")
 REVISION_STAMP_RE = re.compile(r"(?m)^(As of revision:[ \t]*)(\d+)([ \t]*)$")
-# A key-path segment: a Unicode identifier (`Algı`), or a quoted key that may
-# hold spaces (`"Sokak Zekâsı"`), as YAML allows.
+# A key-path segment: a Unicode identifier (`Sabır`), or a quoted key that may
+# hold spaces (`"Kılıç Ustalığı"`), as YAML allows.
 KEY_SEGMENT_RE = re.compile(r"\"([^\"\r\n]+)\"|'([^'\r\n]+)'|([\w-]+)")
 # The key a YAML mapping line declares, quoted or bare, up to its colon.
 LINE_KEY_RE = re.compile(
@@ -169,7 +169,7 @@ def _key_token(line: str) -> str:
 
 
 def _key_parts(key_path: str) -> list[str]:
-    """Split `player.stats."Sokak Zekâsı"` into its keys."""
+    """Split `player.stats."Kılıç Ustalığı"` into its keys."""
 
     parts: list[str] = []
     position = 0
@@ -186,7 +186,7 @@ def _key_parts(key_path: str) -> list[str]:
         position += 1
     raise OwnerOpError(
         "input_invalid",
-        f"key path '{key_path}' must be dot-separated keys; quote a key with spaces, as in player.stats.\"Sokak Zekâsı\"",
+        f"key path '{key_path}' must be dot-separated keys; quote a key with spaces, as in player.stats.\"Kılıç Ustalığı\"",
     )
 
 

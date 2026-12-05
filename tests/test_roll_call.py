@@ -48,8 +48,8 @@ def _set_revision(campaign: Path, revision: int) -> None:
 
 def _call(**overrides: object) -> dict:
     call = {
-        "actor": "Marcus",
-        "axis": "street_sense",
+        "actor": "Mathis",
+        "axis": "harbor_sense",
         "value": 2,
         "difficulty": 4,
         "factors": [{"label": "prepared ambush", "modifier": 1}],
@@ -192,7 +192,7 @@ def test_call_writes_one_receipt_and_repeats_idempotently(scaled: Path) -> None:
         assert {**again, "repeat": False} == first
     # Whitespace and an omitted empty factor list do not make a different call.
     plain = roll_dice.roll_call(scaled, {"roll_id": "plain", "call": _call(factors=[])}, now=NOW)
-    same = _call(actor="  Marcus ")
+    same = _call(actor="  Mathis ")
     del same["factors"]
     assert roll_dice.roll_call(scaled, {"roll_id": "plain", "call": same})["repeat"] is True
     assert plain["call"]["factors"] == []
@@ -361,7 +361,7 @@ def test_range_errors_name_the_scale(scaled: Path, overrides: dict, fragment: st
         ({"roll_id": "a", "call": _call(factors=[{"label": "x", "modifier": 101}])}, "magnitude must be at most 100"),
         ({"roll_id": "a", "call": _call(factors=[{"label": "x", "modifier": 1, "why": "y"}])}, "exactly label and modifier"),
         ({"roll_id": "a", "call": _call(value=1001)}, "call.value magnitude must be at most 1000"),
-        ({"roll_id": "a", "call": "Marcus vs 4"}, "call must be an object"),
+        ({"roll_id": "a", "call": "Mathis vs 4"}, "call must be an object"),
     ],
 )
 def test_input_validation(scaled: Path, payload: dict, fragment: str) -> None:
@@ -730,7 +730,7 @@ def test_a_null_reason_is_absent_from_the_canonical_call() -> None:
 
 # Dice the 0.3.0 call mode rolled before a call could carry a reason; a call
 # without one must keep exactly these receipts (same campaign id and revision).
-PINNED_2D20 = {"pin-0": [12, 20], "pin-1": [12, 17], "pin-2": [15, 5], "pin-3": [12, 2], "pin-4": [17, 3], "pin-5": [12, 2]}
+PINNED_2D20 = {"pin-0": [17, 3], "pin-1": [5, 20], "pin-2": [7, 17], "pin-3": [8, 18], "pin-4": [4, 4], "pin-5": [16, 20]}
 
 
 def test_a_call_without_a_reason_rolls_as_before(tmp_path: Path) -> None:

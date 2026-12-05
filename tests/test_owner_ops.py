@@ -181,9 +181,9 @@ def test_placeholders_allocate_padded_ids_once_per_payload() -> None:
 def test_stamp_and_stacked_heading_detection() -> None:
     assert owner_ops.stamp_revision("# A\n\nAs of revision: 3\n", 9) == "# A\n\nAs of revision: 9\n"
     assert owner_ops.stamp_revision("# A\n", 9) == "# A\n"
-    stacked = "# N\n\n## State On Day 289\n\na\n\n## State On Day 389\n\nb\n\n## State On Day 737 (current)\n\nc\n"
-    assert owner_ops.stacked_headings(stacked) == [("State On Day 289", 3)]
-    distinct = "# N\n\n### Tamsin\n\na\n\n### Tessa\n\nb\n\n### Tom\n\nc\n"
+    stacked = "# N\n\n## State On Day 120\n\na\n\n## State On Day 205\n\nb\n\n## State On Day 312 (current)\n\nc\n"
+    assert owner_ops.stacked_headings(stacked) == [("State On Day 120", 3)]
+    distinct = "# N\n\n### Talwyn\n\na\n\n### Tessa\n\nb\n\n### Tom\n\nc\n"
     assert owner_ops.stacked_headings(distinct) == []
 
 
