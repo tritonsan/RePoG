@@ -751,6 +751,10 @@ def test_states_minor_age_reads_every_pack() -> None:
     assert lang_pack.states_minor_age("On dört yaşındayken limanda çalıştı.", packs)
     assert not lang_pack.states_minor_age("A woman of forty runs the dock.", packs)
     assert not lang_pack.states_minor_age("Fifteen years ago the dock burned.", packs)
+    # After a person's genitive a span is an age; after a month's it is days, and a date before an age is no span.
+    assert lang_pack.states_minor_age("Yelsu'nun on beşinden yirmi iki yaşına kadar hanında çalıştı.", packs)
+    assert not lang_pack.states_minor_age("Ekim'in on beşinden yirmi ikisine kadar limanda kaldı.", packs)
+    assert not lang_pack.states_minor_age("Ayın on beşinden yirmi iki yaşındaki kâhyanın dönüşüne kadar limanda kaldı.", packs)
 
 
 @pytest.mark.parametrize(
