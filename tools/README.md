@@ -3,33 +3,6 @@
 These small deterministic helpers guard campaign continuity. They do not create
 narration or act as a second game engine.
 
-## Agent Seat
-
-The optional Agent Seat store keeps a browser-agent participant outside
-campaign truth. Opening a beat supplies an already-curated, character-safe
-projection; submitting a turn creates only a pending proposal. The GM resolves
-that proposal with the human turn before using the ordinary RPG writer.
-
-```bash
-python tools/agent_seat.py campaign/agent_seat_state.json status
-python tools/agent_seat.py campaign/agent_seat_state.json context
-python tools/agent_seat.py campaign/agent_seat_state.json next-turn
-python tools/agent_seat.py campaign/agent_seat_state.json open-beat --input-file open_beat.json
-python tools/agent_seat.py campaign/agent_seat_state.json turn-status --operation-id mira-turn-001
-python tools/agent_seat.py campaign/agent_seat_state.json resolve-turn --input-file resolution.json
-python tools/compile_agent_brief.py validate-roster campaign
-python tools/compile_agent_brief.py compile-pack --input-json '{...}'
-python tools/compile_agent_brief.py validate-pack --input-json '{...}'
-```
-
-Resolved beats can advance to the next beat without resetting the state.
-`pause-session`, `resume-session`, and `complete-session` preserve a durable
-session revision; `migrate` atomically upgrades legacy Agent Seat state.
-
-`tools/serve_dashboard.py` exposes the safe context and pending-turn routes to
-same-origin WebMCP tools. It never exposes the private campaign directory and
-does not expose configuration or resolution writes over HTTP.
-
 ## Campaign Checks
 
 ```bash

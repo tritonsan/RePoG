@@ -267,8 +267,6 @@ def _record_stage_decisions(
         trigger_tags: list[str] = []
         if decision_id == "01_creation_authority":
             value = {"mode": "bounded_inference"}
-        elif decision_id == "07_agent_seats":
-            value = {"mode": "off"}
         elif decision_id == "01_primary_topology_intent":
             value = {"primary_topology": topology}
         elif decision_id == "02_research_need_and_permission":
@@ -753,7 +751,7 @@ def test_manifest_and_stage_corpus_are_referentially_closed(manifest: dict[str, 
             if decision["critical"]:
                 assert decision["owner_refs"], decision["id"]
     assert len(decision_ids) == len(set(decision_ids))
-    assert len(decision_ids) == 44
+    assert len(decision_ids) == 43
 
     decisions_by_stage = {
         stage["id"]: [decision["id"] for decision in stage["decisions"]]
@@ -1206,27 +1204,6 @@ def test_candidate_readiness_still_rejects_changed_live_owner(ready_deep_campaig
             campaign, state, manifest, evidence, before_transition=True
         )
     assert raised.value.category == "readiness_evidence_stale"
-
-
-@pytest.mark.parametrize("before_ready", [True, False])
-def test_agent_seats_materialization_is_bound_to_setup_not_future_live_preferences(
-    ready_deep_campaign, before_ready
-):
-    campaign = ready_deep_campaign
-    state = session_zero_state.validate_campaign_state(campaign)["state"]
-    if before_ready:
-        evidence = state["gates"]["ready_and_snapshotted"]["evidence"]
-        snapshot = (campaign / evidence["snapshot_ref"]).parent
-        for name in ("setup_profile.yaml", "session_zero_state.json", "session_zero.md"):
-            shutil.copy2(snapshot / name, campaign / name)
-    path = campaign / "play_profile.yaml"
-    profile = path.read_text(encoding="utf-8")
-    assert "agent_seats:\n  mode: off" in profile
-    path.write_text(profile.replace("agent_seats:\n  mode: off", "agent_seats:\n  mode: on_demand"), encoding="utf-8")
-    report = session_zero_state.validate_campaign_state(campaign)
-    assert report["ok"] is (not before_ready)
-    if before_ready:
-        assert report["findings"][0]["code"] == "decision_materialization_mismatch"
 
 
 @pytest.mark.parametrize("before_ready", [True, False])

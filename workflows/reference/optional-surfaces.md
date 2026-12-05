@@ -1,7 +1,7 @@
 # Optional Surfaces Contract
 
-Load only when an enabled Dashboard, Agent Seat, Companion View, or visual
-handoff is triggered. The mode-specific playbook owns execution.
+Load only when an enabled Dashboard, Companion View, or visual handoff is
+triggered. The mode-specific playbook owns execution.
 
 # Player Dashboard And Companion View
 
@@ -12,10 +12,7 @@ must never show private presence, relationship evidence, disclosure readiness,
 hidden truth, user memory, or internal ids.
 
 In RPG, the optional dashboard is a local player board opened through a
-browser. Its campaign tiles remain read-only projections. When the Agent Seat
-layer is active, the same-origin Table surface may additionally submit one
-revision-guarded operational intent through `tools/agent_seat.py`; that intent
-is not campaign truth and cannot write dashboard tiles or campaign owners.
+browser. Its campaign tiles remain read-only projections.
 The board may show current scene context, visible NPCs, companions,
 player-known threads, known clues, inventory, a pan/zoom local atlas, accepted
 visuals, player character state, and legitimately acquired World Voices

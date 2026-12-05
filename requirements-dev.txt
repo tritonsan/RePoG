@@ -1,3 +1,2 @@
 # Development checks only. Player tools use the Python standard library.
 pytest==8.3.3
-jsonschema==4.23.0

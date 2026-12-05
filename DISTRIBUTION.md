@@ -32,8 +32,8 @@ Development dependencies are not player dependencies. `verify_workspace.py`
 remains a standard-library-only smoke check.
 
 The retained regression suite covers RPG commits, Companion persistence,
-Session 0, migrations, knowledge protection, Atlas, mechanics, Agent Seat,
-portable schema conformance, and filtered-package creation. Semantic play
+Session 0, migrations, knowledge protection, Atlas, mechanics, and
+filtered-package creation. Semantic play
 quality is evaluated separately using `evaluation/`; passing Python tests
 does not establish immersion or long-campaign narrative quality.
 
@@ -70,11 +70,7 @@ under `.claude/output-styles/` and `.claude/agents/`. Machine-local Claude Code
 state, such as `.claude/settings.local.json`, session worktrees, and
 `CLAUDE.local.md`, is outside the allowlist and never enters a package.
 
-The package includes all four `contracts/agent-seat/v1/` schemas and the routed
-workflow/reference and evaluation files. Pure adapters in
-`tools/compile_agent_brief.py` translate portable intents and resolutions;
-local Agent Seat storage/HTTP records remain a distinct internal format.
-Importing an intent does not submit it or commit fictional truth.
+The package includes the routed workflow/reference and evaluation files.
 
 ## The Claude Code Plugin
 

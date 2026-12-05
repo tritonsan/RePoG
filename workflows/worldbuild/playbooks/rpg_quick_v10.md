@@ -70,7 +70,7 @@ unclear, show one short optional out-of-play example of routine competence and
 genuine resistance before expanding ecology: no actual roll, resource spend,
 character action, or continuity write. It stays inside the owning decision.
 
-Optional Dashboard, images, World Voices, and Agent Seats remain independent.
+Optional Dashboard, images, and World Voices remain independent.
 State what is available and what it costs; absent consent leaves each off.
 Do not interview disabled features' subordinate settings. Offer the Turn
 Protocol and its timing/freshness tradeoff explicitly.

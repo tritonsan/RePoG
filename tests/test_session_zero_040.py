@@ -11,7 +11,7 @@ import json
 import re
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import pytest
 
@@ -39,7 +39,6 @@ VALUES: dict[str, dict[str, Any]] = {
         "primary_topology": "personal_drama",
         "build_order": ["everyday_places", "institutions", "npc_relationships", "independent_pressures"],
     },
-    "07_agent_seats": {"mode": "off"},
 }
 DEPENDS = {
     "02_current_scale_lock": ["02_research_need_and_permission"],
@@ -182,7 +181,7 @@ class DeepBuilder:
                 "| A meal | 3 coins | harbor stall |\n| A local strongman's bounty | 900 coins | posted |\n"
             )
 
-    def through(self, last_stage: str) -> "DeepBuilder":
+    def through(self, last_stage: str, before_complete: Callable[[str], None] | None = None) -> "DeepBuilder":
         """Complete every stage up to and including ``last_stage`` (1-8), with gates."""
 
         for stage_id in STAGES[: STAGES.index(last_stage) + 1]:
@@ -191,6 +190,8 @@ class DeepBuilder:
                 self.fill_stage_one_records()
             if stage_id == "04_thin_world_kernel":
                 self.fill_anchor_table()
+            if before_complete is not None:
+                before_complete(stage_id)
             self.complete(stage_id)
             if stage_id == "02_research_canon_grounding":
                 self.gate("research_scope_locked", self.stage_digest(stage_id))
@@ -283,6 +284,27 @@ def test_fresh_init_routed_by_hand_validates(tmp_path: Path) -> None:
     _replace(setup, 'session_zero_mode: ""', "session_zero_mode: deep")
     _replace(setup, "status: pending", "status: in_progress")
     assert sz.status(campaign)["ok"] is True
+
+
+def test_a_setup_holding_the_retired_agent_seat_decision_still_completes(tmp_path: Path) -> None:
+    # 0.7.0 removed Agent Seats. A setup that recorded the old Stage 7 row and
+    # wrote an agent_seats block into play_profile.yaml keeps going: the row is
+    # history and nothing reads the block.
+    builder = _deep(tmp_path)
+    assert not any(
+        definition["id"] == "07_agent_seats"
+        for definition in sz._stage_definitions(builder.manifest)["07_runtime_experience_contract"]["decisions"]
+    )
+
+    def legacy_seat_row(stage_id: str) -> None:
+        if stage_id == "07_runtime_experience_contract":
+            builder.record("07_agent_seats", stage_id, value={"mode": "on_demand"})
+            with (builder.campaign / "play_profile.yaml").open("a", encoding="utf-8") as stream:
+                stream.write("\nagent_seats:\n  mode: on_demand\n")
+
+    builder.through("08_reciprocity_campaign_horizon", before_complete=legacy_seat_row).prepare_first_act()
+    assert sz.status(builder.campaign)["ok"] is True
+    assert "07_agent_seats" in {decision["decision_id"] for decision in _state(builder.campaign)["decisions"]}
 
 
 def test_fresh_init_then_first_record_decision_succeeds(tmp_path: Path) -> None:
