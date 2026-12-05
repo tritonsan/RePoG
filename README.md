@@ -31,7 +31,7 @@ installation walkthrough is included below.
 ## Claude Code Plugin
 
 The `claude-plugin/` folder holds RePoG as a Claude Code plugin (version
-0.6.3). It runs the same kind of campaign with extra runtime help: a scene
+0.6.4). It runs the same kind of campaign with extra runtime help: a scene
 note before each turn, a check of each reply, logged dice rolls and smaller
 saves. Its records also keep up with long campaigns: a replaced fact moves to
 its card's history, cards and table rows that fall behind play are refreshed
