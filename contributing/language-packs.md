@@ -97,8 +97,18 @@ unique, non-empty strings.
    phrases to avoid.
 4. Copy the file to both pack folders and add the code to `SHIPPED` in both
    test files.
-5. Run `python -B -m pytest tests/test_lang_pack.py` and
-   `cd claude-plugin && python -B -m pytest tests/test_lang_pack.py`.
+5. Add the code to the languages listed under `# narration.language:` in
+   each `play_profile.yaml` template: `campaign/`, `templates/campaign/`, and
+   `claude-plugin/plugin/templates/campaign/`. A test checks that every
+   shipped pack is listed there.
+6. Optionally, teach the plugin's dice helper your language in
+   `claude-plugin/plugin/tools/roll_dice.py`. With your words in
+   `STAKES_KINDS` it can read stakes written in your language, and
+   `DISPLAY_WORDS` and `BAND_PHRASES` word the dice line, which otherwise
+   falls back to English.
+7. Run both suites: `python -B -m pytest` and
+   `cd claude-plugin && python -B -m pytest tests`. Other tests besides
+   `test_lang_pack.py` read every shipped pack.
 
 ## Improving A Language
 
