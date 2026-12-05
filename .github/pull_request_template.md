@@ -7,6 +7,7 @@
 - [ ] `python -B -m pytest`
 - [ ] `python -B tools/verify_workspace.py`
 - [ ] `cd claude-plugin && python -B -m pytest tests` (for plugin changes)
+- [ ] `cd antigravity-plugin && python -B -m pytest tests` (for Antigravity plugin changes)
 
 ## Checklist
 
