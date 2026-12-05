@@ -313,7 +313,9 @@ def curation_dir(campaign: Path) -> Path:
 
 
 # The prompt hook records each curation run here, beside the proposals; it is
-# never a proposal itself, and no proposal may take its name.
+# never a proposal itself, and no proposal may take its name in any spelling:
+# a case-insensitive volume opens the record under each of them. Names are
+# compared folded, by _same_file_key.
 RESULT_FILE = "last_result.json"
 RESERVED_IDS = frozenset({RESULT_FILE.removesuffix(".json")})
 
@@ -321,7 +323,7 @@ RESERVED_IDS = frozenset({RESULT_FILE.removesuffix(".json")})
 def staging_path(campaign: Path, curation_id: str) -> Path:
     if not isinstance(curation_id, str) or CURATION_ID_RE.fullmatch(curation_id) is None:
         raise CurationError("input_invalid", f"curation id {curation_id!r} must match {CURATION_ID_RE.pattern}")
-    if curation_id in RESERVED_IDS:
+    if _same_file_key(curation_id) in RESERVED_IDS:
         raise CurationError("input_invalid", f"curation id {curation_id!r} is reserved for the run record")
     return curation_dir(campaign) / f"{curation_id}.json"
 
@@ -331,7 +333,8 @@ def is_staging_path(campaign: Path, path: str | Path, curation_id: str | None = 
 
     Lets a write guard confine the curator to the one file it may create; pass
     the packet's `curation_id` to allow that one name only. The run record is
-    never a staging file, so the curator cannot overwrite it.
+    never a staging file in any spelling, so the curator cannot overwrite it:
+    on macOS `Path.resolve()` keeps `Last_Result.json` as written.
     """
 
     try:
@@ -343,7 +346,7 @@ def is_staging_path(campaign: Path, path: str | Path, curation_id: str | None = 
         os.path.normcase(str(candidate.parent)) == os.path.normcase(str(folder))
         and candidate.suffix == ".json"
         and CURATION_ID_RE.fullmatch(candidate.stem) is not None
-        and candidate.stem not in RESERVED_IDS
+        and _same_file_key(candidate.stem) not in RESERVED_IDS
         and (curation_id is None or candidate.stem == curation_id)
     )
 
@@ -359,7 +362,7 @@ def list_staged(campaign: Path) -> list[Path]:
             if entry.is_file()
             and entry.suffix == ".json"
             and not entry.name.startswith(".")
-            and entry.name != RESULT_FILE
+            and _same_file_key(entry.name) != RESULT_FILE
         ]
     except OSError:
         return []
@@ -960,7 +963,7 @@ def issued_packets(campaign: Path, *, now_ns: int | None = None) -> list[dict[st
         if (
             not isinstance(curation_id, str)
             or CURATION_ID_RE.fullmatch(curation_id) is None
-            or curation_id in RESERVED_IDS
+            or _same_file_key(curation_id) in RESERVED_IDS
             or not isinstance(issued, int)
             or not isinstance(hashes, dict)
         ):
