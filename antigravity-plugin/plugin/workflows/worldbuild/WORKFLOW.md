@@ -693,8 +693,7 @@ approvals; preparation-only changes clear preparation approval. The current
 preparation approval must match the setup revision. New routes use
 `playbooks/preparation_review_v9.md`; never ask their player to approve unchanged
 preparation twice or write a phantom legacy completion row. Deep retains its
-manifest and ledger in schema-v9+ workspaces. Its schema-v10 Agent Seats decision
-does not retroactively become required for schema-v8/v9 ledgers. Legacy and Companion routes
+manifest and ledger in schema-v9+ workspaces. Legacy and Companion routes
 retain their existing final-summary behavior unless explicitly migrated.
 
 # Starter Bundles

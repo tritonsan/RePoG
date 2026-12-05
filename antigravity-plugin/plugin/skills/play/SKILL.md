@@ -51,13 +51,12 @@ notes adapt them to this install.
 
 ## What This Install Leaves Out
 
-No image generation, Companion View, browser-agent seats, release tooling,
-supporting agents, or presentation lint. Leave images, portraits, art
-direction, the gallery tile, and their costs out of Session 0; record
-`visuals.mode`, `visuals.companion_view`, and the Companion `portrait_policy`
-as `off`. Asked for a picture, say once that this install cannot make images,
-then describe it. In the Dashboard and World Voices message, say agent seats
-stay off; record `07_agent_seats` as `{"mode": "off"}`.
+No image generation, Companion View, release tooling, supporting agents, or
+presentation lint. Leave images, portraits, art direction, the gallery tile,
+and their costs out of Session 0; record `visuals.mode`,
+`visuals.companion_view`, and the Companion `portrait_policy` as `off`. Asked
+for a picture, say once that this install cannot make images, then describe
+it.
 
 # RePoG Workspace Instructions
 

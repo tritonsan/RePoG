@@ -55,9 +55,8 @@ question.
   a roster/side-effect quota. Materialize what explains independent causality
   and meaningful Player choices.
 
-Stage 7's `07_agent_seats` is required for schema-v10+ only. Earlier ledgers keep
-their accepted required set; optional-feature consent still cannot be inferred.
-Do not migrate a schema-v8/v9 setup or reopen its completed stages silently.
+Optional-feature consent cannot be inferred. Do not migrate a schema-v8/v9
+setup or reopen its completed stages silently.
 
 ## State And Extensions
 

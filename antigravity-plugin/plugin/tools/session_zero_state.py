@@ -646,19 +646,6 @@ def _structured_decision_problems(
         problems.append(f"{decision_id} must use a structured object value")
         return None
 
-    seats = contracts.get("agent_seats", {})
-    seat_id = seats.get("decision_id") if seats else None
-    if seat_id in decisions:
-        decision = decisions[seat_id]
-        value = object_value(seat_id)
-        modes = seats.get("modes", [])
-        if value is not None and (
-            value.get("mode") not in modes
-            or decision.get("source") != "player"
-            or decision.get("status") != "locked"
-        ):
-            problems.append(f"{seat_id} requires a locked Player choice of {' or '.join(modes)}")
-
     authority = contracts.get("creation_authority", {})
     if authority:
         decision_id = authority.get("decision_id")
@@ -1149,18 +1136,6 @@ def _file_digest(root: Path, relative: str) -> str:
     return compute_output_digest(root, [relative])
 
 
-def _validate_materialized_agent_seats(
-    profile_text: str, state: dict[str, Any], manifest: dict[str, Any]
-) -> None:
-    contract = _structured_contracts(manifest).get("agent_seats")
-    if not contract:
-        return
-    decision = _decision_map(state).get(contract["decision_id"])
-    mode = _block_scalar(profile_text, "agent_seats", "mode")
-    if decision is None or mode != decision.get("value", {}).get("mode"):
-        raise StateError("decision_materialization_mismatch", "play_profile agent_seats.mode must match accepted 07_agent_seats")
-
-
 def _read_ready_json(root: Path, relative: str, label: str) -> dict[str, Any]:
     safe = _relative_ref(relative, label)
     return _read_json(root / Path(*PurePosixPath(safe).parts), label)
@@ -1256,7 +1231,6 @@ def _validate_ready_evidence_files(
             raise StateError("readiness_evidence_stale", f"historical {ref_key} no longer matches {digest_key}")
     selected_text = (profile_root / checked["selected_profile_ref"]).read_text(encoding="utf-8")
     unused_text = (profile_root / checked["unused_profile_ref"]).read_text(encoding="utf-8")
-    _validate_materialized_agent_seats(selected_text, state, manifest)
     if _top_scalar(selected_text, "profile_status") != "locked":
         raise StateError("readiness_evidence_invalid", "selected RPG profile must be locked")
     if _top_scalar(unused_text, "profile_status") != "inactive":
@@ -1533,14 +1507,6 @@ def _validated_campaign_state(campaign: Path, *, require_ready: bool = False) ->
         # evidence. Their immutable snapshot is checked above; the live owners
         # may legitimately change, be consumed, or be retired through play.
         evidence_root = (root / ready_gate["evidence"]["snapshot_ref"]).parent
-    if (
-        state["stages"]["07_runtime_experience_contract"]["status"] == "complete"
-        and _structured_contracts(manifest).get("agent_seats")
-    ):
-        _file_digest(evidence_root, "play_profile.yaml")
-        _validate_materialized_agent_seats(
-            (evidence_root / "play_profile.yaml").read_text(encoding="utf-8"), state, manifest
-        )
     try:
         summary_text = (root / SUMMARY_FILE).read_text(encoding="utf-8")
     except (FileNotFoundError, OSError, UnicodeDecodeError) as exc:
@@ -2260,11 +2226,6 @@ def complete_stage(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
         if not _stage_prerequisites_complete(state, manifest, stage_id):
             raise StateError("stage_order", f"stage {stage_id} prerequisites are incomplete")
         _required_stage_decisions(state, manifest, stage_id)
-        if stage_id == "07_runtime_experience_contract" and _structured_contracts(manifest).get("agent_seats"):
-            _file_digest(root, "play_profile.yaml")
-            _validate_materialized_agent_seats(
-                (root / "play_profile.yaml").read_text(encoding="utf-8"), state, manifest
-            )
         if stage_id == "09_first_act_preparation" and state["gates"]["preparation_approved"]["status"] != "complete":
             raise StateError("gate_blocked", "First Act Preparation cannot complete before preparation approval")
         completion_problems = _stage_completion_problems(root, stage_id)
@@ -2867,9 +2828,6 @@ def _decision_requirements(manifest: dict[str, Any], decision_id: str) -> dict[s
 
     contracts = _structured_contracts(manifest)
     required: dict[str, Any] = {}
-    seats = contracts.get("agent_seats", {})
-    if seats.get("decision_id") == decision_id:
-        required.update(value={"mode": seats.get("modes", [])}, status="locked", source="player")
     authority = contracts.get("creation_authority", {})
     if authority.get("decision_id") == decision_id:
         required.update(value={"mode": list(authority.get("modes", {}))}, status="locked", source="player")
