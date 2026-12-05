@@ -21,7 +21,6 @@ from typing import Any
 import pytest
 
 import curation
-import hook_entry
 import presentation_lint
 import repog_runtime
 import scene_capsule
@@ -125,12 +124,6 @@ def _noted_card(campaign: Path, *, stamp: int, opened: int | None) -> Path:
     if opened is not None:
         _write(campaign / "threads.md", COMPASS.format(opened=opened))
     return _write(campaign / "characters" / "vera.md", VERA.format(stamp=stamp))
-
-
-def _run(handler: str, event: dict, capsysbinary: pytest.CaptureFixture[bytes], monkeypatch: pytest.MonkeyPatch) -> bytes:
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(event).encode("utf-8")), encoding="utf-8"))
-    assert hook_entry.main([handler]) == 0
-    return capsysbinary.readouterr().out
 
 
 def _text(text: str) -> dict[str, Any]:
@@ -331,6 +324,7 @@ def _habits(items: list[dict[str, Any]]) -> Any:
     return top_habits
 
 
+@pytest.mark.usefixtures("lint_default_on")
 def test_habits_show_in_full_capsules_and_in_deltas_only_when_the_list_changes(
     campaign: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -375,18 +369,6 @@ def _due(campaign: Path, *paths: str) -> None:
     _write(_runtime(campaign) / "curation_due.json", json.dumps({"at": "t", "revision": 3, "targets": targets}))
 
 
-def test_due_curation_is_named_on_every_capsule(campaign: Path) -> None:
-    _due(campaign, "characters/vera.md", "active_cast.md", "characters/vera.md")
-    line = (
-        "[curation] due: 2 files (characters/vera.md, active_cast.md): "
-        "build the packet (curation packet) and launch repog:repog-curator in the background"
-    )
-    assert line in _build(campaign).splitlines()
-    assert _build(campaign).splitlines()[1:] == ["Delta: nothing changed since the last capsule.", line]
-    (_runtime(campaign) / "curation_due.json").unlink()  # the writer deletes it once nothing is due
-    assert "due:" not in _build(campaign)
-
-
 def test_due_curation_inline_wording_singular_and_long_lists(campaign: Path) -> None:
     _profile(campaign, "runtime:\n  boundary_curator: inline\n")
     _due(campaign, "threads.md")
@@ -412,69 +394,6 @@ def _issue(campaign: Path, *, ago: float = 0.0) -> dict[str, Any]:
 
 def _due_shown(campaign: Path) -> list[str]:
     return [line for line in _build(campaign).splitlines() if "due:" in line]
-
-
-def test_due_notes_a_launched_curator_holds_say_it_is_running(campaign: Path) -> None:
-    _noted_card(campaign, stamp=1, opened=None)
-    _due(campaign, "characters/vera.md", "characters/witness.md")
-    running = f"curator {_issue(campaign)['curation_id']} running; do not relaunch"
-    # Every later prompt while the curator works: no second launch is asked for.
-    assert _due_shown(campaign) == [f"[curation] due: 2 files (characters/vera.md, characters/witness.md): {running}"]
-    assert _due_shown(campaign) == [f"[curation] due: 2 files (characters/vera.md, characters/witness.md): {running}"]
-    # A note a later distill adds, or one changed since the packet, needs a launch of its own.
-    _due(campaign, "characters/vera.md", "characters/witness.md", "active_cast.md")
-    _replace(campaign / "characters" / "vera.md", "banker", "retired banker")
-    assert _due_shown(campaign) == [
-        f"[curation] due: 2 files (characters/vera.md, active_cast.md): {scene_capsule.DUE_BACKGROUND}",
-        f"[curation] due: 1 file (characters/witness.md): {running}",
-    ]
-
-
-def test_due_notes_of_a_curator_presumed_gone_ask_for_a_launch_again(campaign: Path) -> None:
-    _due(campaign, "characters/witness.md")
-    _issue(campaign, ago=curation.ISSUE_TTL_SECONDS + 1)
-    assert _due_shown(campaign) == [f"[curation] due: 1 file (characters/witness.md): {scene_capsule.DUE_BACKGROUND}"]
-    _write(_runtime(campaign) / "curation_issued.json", b"\xff not json")
-    assert _due_shown(campaign) == [f"[curation] due: 1 file (characters/witness.md): {scene_capsule.DUE_BACKGROUND}"]
-
-
-def test_due_notes_a_finished_curator_left_unchanged_wait_for_the_distill(campaign: Path) -> None:
-    _due(campaign, "characters/witness.md")
-    packet = _issue(campaign, ago=60)
-    staged = Path(packet["staging_path"])
-    _write(staged, json.dumps({"curation_id": packet["curation_id"], "mutations": []}))
-    # Staged and not yet applied, the curator still counts as running.
-    assert "running; do not relaunch" in _due_shown(campaign)[0]
-    curation.move_processed(staged, "applied")
-    assert _due_shown(campaign) == [f"[curation] due: 1 file (characters/witness.md): {scene_capsule.DUE_UNCHANGED}"]
-
-
-def test_the_prompt_hook_applying_the_proposal_ends_the_running_line(
-    campaign: Path, tmp_path: Path, capsysbinary, monkeypatch
-) -> None:
-    _due(campaign, "characters/witness.md", "active_cast.md")
-    packet = _issue(campaign, ago=60)
-    fold = {"path": "characters/witness.md", "ops": [{"op": "replace_section", "heading": "Current State", "text": "Calm."}]}
-    staged = _write(
-        Path(packet["staging_path"]),
-        json.dumps(
-            {
-                "curation_id": packet["curation_id"],
-                "base_revision": 0,
-                "reason": "fold the state",
-                "base_hashes": {"characters/witness.md": packet["base_hashes"]["characters/witness.md"]},
-                "mutations": [fold],
-            }
-        ),
-    )
-    settled = time.time() - 30  # written after the packet, and settled for the writer
-    os.utime(staged, (settled, settled))
-    out = _run("prompt", {"cwd": str(tmp_path), "session_id": SESSION, "prompt": "Go on."}, capsysbinary, monkeypatch)
-    context = json.loads(out)["hookSpecificOutput"]["additionalContext"]
-    # The writer dropped the folded note; the one the curator left alone waits for the distill.
-    assert [line for line in context.splitlines() if "due:" in line] == [
-        f"[curation] due: 1 file (active_cast.md): {scene_capsule.DUE_UNCHANGED}"
-    ]
 
 
 def test_the_inline_curator_ignores_issued_packets(campaign: Path) -> None:
@@ -578,71 +497,9 @@ def test_last_turn_keeps_text_and_tool_blocks_in_order(tmp_path: Path) -> None:
     assert turn["assistant_texts"] == ["One.", "Two."] and turn["tool_uses"][0]["input"]["command"] == COMMIT
 
 
-def test_the_stop_hook_records_the_order_and_the_next_capsule_shows_it(
-    campaign: Path, tmp_path: Path, capsysbinary, monkeypatch
-) -> None:
-    transcript = _transcript(tmp_path / "session.jsonl", [_tool(COMMIT)], [_text(NARRATION)])
-    event = {"cwd": str(tmp_path), "session_id": SESSION, "transcript_path": str(transcript)}
-    _run("prompt", {**event, "prompt": "I wait."}, capsysbinary, monkeypatch)
-    assert _run("stop", {**event, "last_assistant_message": NARRATION}, capsysbinary, monkeypatch) == b""
-
-    record = json.loads((_runtime(campaign) / "order_last.json").read_text(encoding="utf-8"))
-    assert set(record) == {"at", "prompt_uuid", "session_id", "expected", "observed", "final_text", "reply_words"}
-    assert record["prompt_uuid"] == "u-1" and record["session_id"] == SESSION
-    assert (record["expected"], record["observed"], record["final_text"]) == ("commit_then_narrate", "commit_first", True)
-    assert record["reply_words"] == NARRATION_WORDS
-    assert "fog" not in json.dumps(record)  # flags and a word count only, never the reply's text
-
-    out = _run("prompt", {**event, "prompt": "I wait."}, capsysbinary, monkeypatch)
-    context = json.loads(out)["hookSpecificOutput"]["additionalContext"]
-    assert "[order]" not in context  # the whole reply went out
-
-
-def test_the_stop_hook_writes_no_order_record_without_a_transcript(campaign: Path, tmp_path: Path, capsysbinary, monkeypatch) -> None:
-    _run("stop", {"cwd": str(tmp_path), "session_id": SESSION, "transcript_path": str(tmp_path / "missing.jsonl")}, capsysbinary, monkeypatch)
-    assert not (_runtime(campaign) / "order_last.json").exists()
-
-
 def _append(transcript: Path, *rows: dict[str, Any]) -> None:
     with transcript.open("ab") as stream:
         stream.write("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode("utf-8"))
-
-
-def test_a_stop_after_a_task_notification_keeps_the_player_turn_s_record(
-    campaign: Path, tmp_path: Path, capsysbinary, monkeypatch
-) -> None:
-    transcript = _transcript(tmp_path / "session.jsonl", [_text(NARRATION), _tool(COMMIT)], [_text("Ne yaparsın?")])
-    event = {"cwd": str(tmp_path), "session_id": SESSION, "transcript_path": str(transcript)}
-    _run("stop", {**event, "last_assistant_message": "Ne yaparsın?"}, capsysbinary, monkeypatch)
-    path = _runtime(campaign) / "order_last.json"
-    recorded = path.read_bytes()
-    assert (json.loads(recorded)["observed"], json.loads(recorded)["final_text"]) == ("narrate_first", True)
-    assert "[order]" not in _build(campaign)
-
-    # A background curator's completion notice starts a turn the Player did
-    # not type, and that turn ends on a tool call with no text.
-    _append(
-        transcript,
-        {"type": "user", "message": {"role": "user", "content": "<task-notification><task-id>c1</task-id></task-notification>"}},
-        {"type": "assistant", "message": {"role": "assistant", "content": [_tool("cat notes.md", "Read")]}},
-        {"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok"}]}},
-    )
-    _run("stop", {**event, "last_assistant_message": ""}, capsysbinary, monkeypatch)
-    assert path.read_bytes() == recorded
-    assert "[order]" not in _build(campaign)
-
-    # The Player's next turn is recorded on its own.
-    _append(
-        transcript,
-        {"type": "user", "uuid": "u-2", "message": {"role": "user", "content": "I follow her."}},
-        {"type": "assistant", "message": {"role": "assistant", "content": [_tool(COMMIT)]}},
-        {"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok"}]}},
-        {"type": "assistant", "message": {"role": "assistant", "content": [_text("She nods.")]}},
-    )
-    _run("stop", {**event, "last_assistant_message": "She nods."}, capsysbinary, monkeypatch)
-    record = json.loads(path.read_bytes())
-    assert (record["prompt_uuid"], record["observed"], record["final_text"]) == ("u-2", "commit_first", True)
-    assert scene_capsule.ORDER_SHORT_REPLY.format(words=2) in _build(campaign)
 
 
 def test_a_player_turn_is_reminded_of_once_however_often_its_record_is_written(campaign: Path) -> None:
@@ -667,47 +524,6 @@ def _storytelling(campaign: Path, extra: str = "") -> None:
         "- Accepted sample or evidence reference: Rüzgâr iskeleye vuruyor; Vera başını kaldırmadan sayıyor.",
     )
     _write(campaign / "storytelling.md", text + extra)
-
-
-@pytest.mark.parametrize("source", ["startup", "clear"])
-def test_session_start_prints_nothing_for_a_fresh_or_cleared_session(
-    campaign: Path, tmp_path: Path, capsysbinary, monkeypatch, source: str
-) -> None:
-    _storytelling(campaign, "\n## Örnek Anlatım\n\nSis limanı yutuyor.\n")
-    assert _run("session-start", {"cwd": str(tmp_path), "session_id": SESSION, "source": source}, capsysbinary, monkeypatch) == b""
-
-
-@pytest.mark.parametrize("source", ["compact", "resume"])
-def test_session_start_after_a_compaction_or_resume_prints_samples_the_order_and_a_full_capsule(
-    campaign: Path, tmp_path: Path, capsysbinary, monkeypatch, source: str
-) -> None:
-    _storytelling(campaign, "\n## Örnek Anlatım\n\nSis limanı yutuyor; fenerler birer birer sönüyor.\n\n## Stage 9 Proof\n\nKısa bir kanıt anlatımı.\n")
-    _build(campaign)
-    out = _run("session-start", {"cwd": str(tmp_path), "session_id": SESSION, "source": source}, capsysbinary, monkeypatch)
-    lines = out.decode("utf-8").splitlines()
-    assert lines[0] == scene_capsule.SAMPLES_INTRO
-    order = lines.index(scene_capsule.LOCKED_ORDER)
-    # The full capsule follows the order line: the summary dropped the
-    # sections a delta would call "as last shown".
-    assert lines[order + 1].startswith("RePoG capsule") and not _is_delta("\n".join(lines[order + 1 :]))
-    assert any(line.startswith("[formats]") for line in lines[order + 1 :])
-    text = "\n".join(lines[:order])
-    # Accepted evidence, sample and proof sections in file order, without template guidance.
-    assert text.index("## Accepted Voice Evidence") < text.index("## Örnek Anlatım") < text.index("## Stage 9 Proof")
-    assert "Rüzgâr iskeleye vuruyor" in text
-    assert "Keep a short accepted sample" not in text and "Point of view:" not in text
-    assert _is_delta(_build(campaign))  # the full capsule was recorded, so the next prompt gets a delta
-
-
-def test_session_start_prints_only_the_order_without_samples_and_nothing_before_play(
-    campaign: Path, tmp_path: Path, capsysbinary, monkeypatch
-) -> None:
-    _write(campaign / "storytelling.md", TEMPLATE)  # the template alone holds no accepted sample
-    event = {"cwd": str(tmp_path), "session_id": SESSION, "source": "compact"}
-    out = _run("session-start", event, capsysbinary, monkeypatch).decode("utf-8")
-    assert out.startswith(scene_capsule.LOCKED_ORDER + "\nRePoG capsule")
-    _replace(campaign / "setup_profile.yaml", "ready_for_play: true", "ready_for_play: false")
-    assert _run("session-start", event, capsysbinary, monkeypatch) == b""
 
 
 def test_accepted_samples_come_before_the_voice_selectors(campaign: Path) -> None:

@@ -835,7 +835,7 @@ def test_blank_template_campaign_passes_the_full_check(tmp_path: Path, resolutio
         import check_runtime  # noqa: F401
     except ImportError:
         return
-    profile.write_bytes(profile.read_bytes().replace(b"presentation_lint: on", b"presentation_lint: maybe"))
+    profile.write_bytes(profile.read_bytes().replace(b"presentation_lint: off", b"presentation_lint: maybe"))
     findings = check_state.check_campaign(campaign, scope="full")["findings"]
     assert any("runtime.presentation_lint" in finding["message"] for finding in findings)
 

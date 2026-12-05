@@ -23,6 +23,9 @@ from presentation_lint import (
 )
 from repog_runtime import read_jsonl
 
+# These tests exercise the presentation lint, which this plugin ships off.
+pytestmark = pytest.mark.usefixtures("lint_default_on")
+
 
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

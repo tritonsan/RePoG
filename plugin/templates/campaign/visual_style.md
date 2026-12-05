@@ -2,7 +2,7 @@
 
 Campaign id: `new_campaign`
 
-Image generation is unavailable in the RePoG plugin for Claude, so this
+Image generation is off in the RePoG plugin for Antigravity, so this
 campaign keeps visuals off and leaves the rest of this file unused.
 
 ## Expected Time Cost

@@ -18,9 +18,9 @@ performance:
 # the Player changes through an OOC request.
 runtime:
   persistence_order: commit_then_narrate
-  presentation_lint: on
+  presentation_lint: off
   scene_capsule: on
-  boundary_curator: background
+  boundary_curator: inline
 
 # Optional RPG browser-agent seats. Session Zero must choose mode explicitly
 # inside the existing Play/System decision. Companion experience mode keeps
@@ -195,7 +195,7 @@ visuals:
 # runtime.persistence_order: commit_then_narrate | narrate_then_commit
 # runtime.presentation_lint: on | off
 # runtime.scene_capsule: on | off
-# runtime.boundary_curator: background | inline | off
+# runtime.boundary_curator: inline | off
 # agent_seats.mode: off | on_demand
 # agent_seats.transport: webmcp
 # agent_seats.autonomy: bounded_full

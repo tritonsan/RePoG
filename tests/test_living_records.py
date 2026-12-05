@@ -10,7 +10,6 @@ import pytest
 
 import card_refresh
 import continuity
-import hook_entry
 import rpg_state
 import scene_capsule
 from repog_runtime import runtime_settings
@@ -261,19 +260,6 @@ def test_the_capsule_shows_open_findings_with_their_canon(campaign: Path) -> Non
     text, _ = scene_capsule.compose(campaign, "I look around.", session_id="s", settings=runtime_settings(campaign), full=True)
     assert "[continuity] 1 open; the next full distill closes at least 1" in text
     assert "- audit-r40-1:C1 (characters/ilse.md): Her father's death is told two ways. Canon: He died" in text
-
-
-def test_the_auditor_may_write_only_its_findings_file(campaign: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    allowed = campaign / ".repog-runtime" / "continuity" / "audit-r40-1.json"
-    for path, denied in ((allowed, False), (campaign / "characters" / "ilse.md", True)):
-        hook_entry.pretool({
-            "agent_type": "repog:repog-continuity-auditor",
-            "tool_name": "Write",
-            "cwd": str(campaign.parent),
-            "tool_input": {"file_path": str(path)},
-        })
-        output = capsys.readouterr().out
-        assert ('"deny"' in output) is denied, path
 
 
 def test_a_finding_fixed_by_an_earlier_commit_or_ruled_closes(campaign: Path, monkeypatch: pytest.MonkeyPatch) -> None:

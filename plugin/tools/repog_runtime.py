@@ -49,17 +49,20 @@ SHORT_REPLY_WORDS = 60
 # before a tool call does not reliably reach the Player on this host: it ends
 # up in the model's reasoning, so `narrate_then_commit` stays a valid value for
 # older profiles and means this same order.
+# Antigravity has no hook that sees the finished reply yet, so the
+# presentation lint stays off, and no background curator agent, so the GM
+# folds due notes itself at the distill.
 RUNTIME_DEFAULTS: dict[str, str] = {
     "persistence_order": "commit_then_narrate",
-    "presentation_lint": "on",
+    "presentation_lint": "off",
     "scene_capsule": "on",
-    "boundary_curator": "background",
+    "boundary_curator": "inline",
 }
 RUNTIME_ALLOWED: dict[str, set[str]] = {
     "persistence_order": {"commit_then_narrate", "narrate_then_commit"},
     "presentation_lint": {"on", "off"},
     "scene_capsule": {"on", "off"},
-    "boundary_curator": {"background", "inline", "off"},
+    "boundary_curator": {"inline", "off"},
 }
 
 

@@ -175,8 +175,10 @@ python tools/rpg_state.py campaign template --kind durable
 without a BOM), or standard input for `-`, so prose apostrophes never need
 shell escaping. Input that is not UTF-8 is decoded as cp1254, then latin-1,
 with the warning `input_decoded_cp1254` or `input_decoded_latin1`.
-`scripts/repog.sh` exports `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8` before
-it starts Python.
+The plugin runs every helper as `python -X utf8 -B "<plugin>/tools/<helper>.py"`
+(`launcher.py` builds that command), so files, pipes, and the console stay in
+UTF-8, and each JSON payload goes through `campaign/.repog-runtime/payload.json`
+with `--input-file`.
 
 `rpg_state.py` is a semantic-free writer, not a narrative checker. The GM
 supplies the established durable changes, their immediate owner paths,
@@ -528,7 +530,7 @@ names another unit. Without `--campaign`, `roll_dice.py` rolls one bounded
 `NdM+/-K` expression and returns its seed for reproduction; call mode is
 described under Roll Calls And Odds. `world_pulse.py` and `roll_dice.py` take
 the request as `--input-json`, from a UTF-8 file with `--input-file PATH`, or
-from standard input with `--input-file -`, so a quoted heredoc keeps prose
+from standard input with `--input-file -`, so a payload file keeps prose
 apostrophes clear of shell quoting. `resolve_mechanic.py` takes only
 `--input-json`.
 
@@ -589,8 +591,8 @@ modifiers beats the difficulty by `auto_success_margin` or more, the call is
 also `auto: true` without dice, at its floor band, or at the lowest success
 band when the floor is below success. Receipts append to
 `campaign/.repog-runtime/rolls.jsonl`, newest 2,000 kept. `--input-file -`
-reads the request from standard input, so the quoted heredoc above keeps
-apostrophes in the stakes safe; `--input-file PATH` reads a UTF-8 file, and
+reads the request from standard input; a payload file keeps apostrophes in
+the stakes safe; `--input-file PATH` reads a UTF-8 file, and
 `--input-json` takes the request inline.
 
 The output starts with `summary` (`ok <band> margin <m>`). A receipt also
@@ -645,7 +647,7 @@ python tools/curation.py packet campaign --target characters/ervin.md=stacked_se
 python tools/curation.py validate campaign
 ```
 
-`packet` builds the frozen packet for the `repog-curator` agent: curation id,
+`packet` builds the frozen packet for a boundary curator: curation id,
 staging path, base revision, play language, records language, targets with
 reasons, the sha256 of each target, and every active directive. The curator
 writes folded text in the records language and keeps the structure as is.
@@ -677,11 +679,14 @@ filed away (`"repeat": true`), never applied twice. Each applied file logs a
 `curation_file_not_moved` and `curation_restaged` mean the file stays staged
 for the next run.
 
-The prompt hook records each run that applied, rejected, or deferred a file in
-`campaign/.repog-runtime/curation/last_result.json`. It is a run record, never
-a proposal, so the id `last_result` is reserved and `packet` refuses it. The
-next capsule shows a rejected proposal, with its first reason, or a deferred
-one once.
+The Claude Code edition's prompt hook records each run that applied, rejected,
+or deferred a file in `campaign/.repog-runtime/curation/last_result.json`.
+This install has no background curator and no such hook: staged files and the
+record reach a campaign only from that edition, and
+`rpg_state.py commit-curation --apply-staged` applies the staged files. The
+record is never a proposal, so the id `last_result` is reserved and `packet`
+refuses it. When one exists, the next capsule shows a rejected proposal, with
+its first reason, or a deferred one once.
 
 Roll ids starting with `player:` are reserved for citing the Player's own
 dice, and an inline `runtime: {...}` block is a full-check error
@@ -701,19 +706,21 @@ python tools/name_check.py Torlan --existing Torran Mira --language en
 deleting it loses none: roll receipts (`rolls.jsonl`), the lint record
 (`lint_last.json`, `lint_history.jsonl`), the capsule state, staged curation,
 `curation_due.json` (paths, rule names, and short reasons, written by the
-writer), and `order_last.json` (written by the Stop hook). `repog_runtime.py`
+writer), the hook adapter's record (`antigravity_hook.json`: numbers and
+hashes only), and the payload file. `repog_runtime.py`
 reads the `play_profile.yaml` `runtime:` switches, each defaulting when
-absent: `presentation_lint` (`on`), `scene_capsule` (`on`), and
-`boundary_curator` (`background`). `persistence_order` has one effective value,
+absent: `presentation_lint` (`off`: no hook sees the finished reply yet),
+`scene_capsule` (`on`), and `boundary_curator` (`inline`). `persistence_order` has one effective value,
 `commit_then_narrate`; `narrate_then_commit` stays valid for older profiles and
 means the same order. It resolves the records language as
 `narration.records_language`, or
 `narration.language` when that is `same` or missing.
 
-- `hook_entry.py prompt|stop|session-start|pretool` is the single entry the
-  hook scripts call. It reads the hook event on standard input, prints only
-  the JSON Claude Code expects, and never raises.
-- `scene_capsule.py` builds the hidden capsule the prompt hook injects: a
+- `antigravity_hook.py session-start|pre-invocation` is the single entry the
+  plugin's `hooks.json` calls. It reads the hook event on standard input,
+  finds the campaign from the event's `cwd` and `workspacePaths`, prints one
+  JSON object (`{}` or `injectSteps` with a system message), and never raises.
+- `scene_capsule.py` builds the hidden capsule the PreInvocation hook injects: a
   header with revision, day, location, scene, and the order
   (`order: reads and rolls → commit every changed fact → whole reply last`); the cast in
   scope with Core lines, the
@@ -743,7 +750,10 @@ means the same order. It resolves the records language as
   sections, and for each person the changed lines plus Status and Kin; a
   person whose note switches to the `## Core` layout is re-sent whole. `show`
   prints the next capsule without recording it.
-- `presentation_lint.py` checks the reply that just ended, after it is sent:
+- `presentation_lint.py` checks the reply that just ended, after it is sent.
+  The Claude Code edition runs it from a Stop hook; this install has no hook
+  that sees the finished reply, so `presentation_lint` defaults to `off` and
+  the lint runs only when called. Its rules:
   `minor_sexual_proximity` (a romance or sex term whose closest age is under
   18, the same rule and helper as the full check's `minor_romance_history`;
   always first, and kept even for a short OOC answer), out-of-language
@@ -764,13 +774,14 @@ means the same order. It resolves the records language as
   turn, locally; `lint_history.jsonl` keeps counts, tallies, n-gram hashes,
   and the prompt's language code, and `lint_last.json` keeps snippets of at
   most 80 characters, never the prompt or the reply.
-- The Stop hook also compares the first assistant text of 200 or more
-  characters with the first `rpg_state ... commit-` call and writes
-  `order_last.json` (`{at, prompt_uuid, session_id, expected, observed,
-  final_text, reply_words}`, flags and a word count only). After a compaction
-  or resume, the SessionStart hook prints up to 1,500 characters of accepted
-  style samples from `storytelling.md` and the order, with `follow it, not any
-  order rule from the summary.`
+- In the Claude Code edition, the Stop hook also compares the first assistant
+  text of 200 or more characters with the first `rpg_state ... commit-` call
+  and writes `order_last.json` (`{at, prompt_uuid, session_id, expected,
+  observed, final_text, reply_words}`, flags and a word count only). After a
+  compaction or resume, its SessionStart hook prints up to 1,500 characters of
+  accepted style samples from `storytelling.md` and the order, with `follow
+  it, not any order rule from the summary.` This install has neither, so it
+  writes no `order_last.json` and its capsule shows no `[order]` line.
 - `lang_pack.py` loads `packs/languages/<code>.json` (stopwords, avoid phrases,
   patterns, common words, a guidance card), folds case per language, and
   detects a text's language from its function words. Packs may also carry

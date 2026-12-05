@@ -90,6 +90,7 @@ import continuity
 import curation
 import lang_pack
 import owner_ops
+from launcher import PAYLOAD_FILE, helper_command
 import roll_dice
 from repog_runtime import (
     CURATION_DUE_FILE,
@@ -270,7 +271,9 @@ ORDER_SHORT_REPLY = (
 # session spends its first saved turns looking these shapes up, one tool call at
 # a time. The helpers still check every field; the playbooks keep the full contract.
 FORMAT_CARD = (
-    '[formats] Use these call shapes; never look them up. Run each as: sh "{launcher}" <helper> ... --input-file - <<\'JSON\'',
+    "[formats] Use these call shapes; never look them up. Write the JSON with your file tool to "
+    "{payload} (overwrite it), then run {launcher} <the rest> --input-file {payload}, "
+    "where <helper> is the shape's first word.",
     'roll_dice --campaign campaign: {"roll_id":"<scene>-<word>","call":{"actor":"","axis":"","value":0,"difficulty":0,'
     '"reason":"","factors":[{"label":"","modifier":0}],"stakes":"each reachable band below success"}}',
     'rpg_state campaign commit-durable: {"operation_id":"<scene>-t<revision+1>","expected_continuity_revision":<revision>,'
@@ -1764,8 +1767,8 @@ FRAME_BEHIND = (
     "and summary, scene_frame.ongoing_process, last_causal_beat and pending_consequences to the present"
 )
 CONTINUITY_DUE = (
-    "[continuity] audit due (r{revision}, last audit r{last}): run sh \"{launcher}\" continuity packet campaign "
-    "and launch repog:repog-continuity-auditor in the background with its JSON as the prompt; do not wait"
+    "[continuity] audit due (r{revision}, last audit r{last}): before the next full distill call, run the audit "
+    "yourself as workflows/distill/continuity_audit.md says ({launcher} packet campaign)"
 )
 CONTINUITY_RUNNING = "[continuity] audit {audit} running; do not relaunch"
 CONTINUITY_OPEN = (
@@ -1784,9 +1787,10 @@ def _continuity_lines(campaign: Path, settings: dict[str, Any], summary: dict[st
     if running:
         lines.append(CONTINUITY_RUNNING.format(audit=running))
     elif curator != "off" and continuity.audit_due(campaign):
-        launcher = (Path(__file__).resolve().parents[1] / "scripts" / "repog.sh").as_posix()
         lines.append(CONTINUITY_DUE.format(
-            revision=summary.get("revision") or 0, last=continuity.last_audit_revision(campaign), launcher=launcher
+            revision=summary.get("revision") or 0,
+            last=continuity.last_audit_revision(campaign),
+            launcher=helper_command("continuity"),
         ))
     found = continuity.open_findings(campaign)
     if found:
@@ -1836,10 +1840,10 @@ def _mechanics_lines(campaign: Path) -> list[str]:
 
 
 def format_card() -> list[str]:
-    """The call shapes a session needs, with this install's launcher path."""
+    """The call shapes a session needs, with this install's helper command and payload file."""
 
-    launcher = (Path(__file__).resolve().parents[1] / "scripts" / "repog.sh").as_posix()
-    return [line.replace("{launcher}", launcher) for line in FORMAT_CARD]
+    command = helper_command()
+    return [line.replace("{launcher}", command).replace("{payload}", PAYLOAD_FILE) for line in FORMAT_CARD]
 
 
 def _habit_lines(campaign: Path, settings: dict[str, Any]) -> tuple[list[str], str]:

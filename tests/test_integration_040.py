@@ -1,5 +1,9 @@
 """0.4.0 integration checks: the play skill's budget and embedded contract, the
-plugin version, and the Balanced distill preset shared by docs and checks."""
+plugin version, and the Balanced distill preset shared by docs and checks.
+
+The Antigravity install has no `AGENTS.md`: the RePoG contract lives only in
+the play skill, between its workspace-instructions heading and its
+`# Antigravity` section."""
 
 from __future__ import annotations
 
@@ -12,13 +16,16 @@ import check_state
 
 PLUGIN = Path(__file__).resolve().parents[1] / "plugin"
 SKILL = PLUGIN / "skills" / "play" / "SKILL.md"
-AGENTS = PLUGIN / "AGENTS.md"
-SKILL_BUDGET = 19_000
+# Antigravity's skill limit is 24,000 bytes; keep room below it.
+SKILL_BUDGET = 21_000
+CONTRACT_START = "# RePoG Workspace Instructions\n"
+CONTRACT_END = "# Antigravity\n"
 
 
-def _embedded_agents(skill: str) -> str:
-    start = skill.index("# RePoG Workspace Instructions\n")
-    end = skill.index("# Claude Code\n")
+def _contract(skill: str) -> str:
+    start = skill.index(CONTRACT_START)
+    end = skill.index(CONTRACT_END)
+    assert start < end
     return skill[start:end]
 
 
@@ -26,16 +33,19 @@ def test_play_skill_stays_within_its_byte_budget() -> None:
     assert len(SKILL.read_bytes()) <= SKILL_BUDGET
 
 
-def test_play_skill_embeds_agents_md_exactly() -> None:
-    agents = AGENTS.read_bytes().decode("utf-8").replace("\r\n", "\n")
+def test_play_skill_holds_the_contract_once_before_the_host_section() -> None:
     skill = SKILL.read_bytes().decode("utf-8")
-    assert _embedded_agents(skill) == agents + "\n"
+    assert skill.count(CONTRACT_START) == 1
+    assert skill.count(CONTRACT_END) == 1
+    contract = _contract(skill)
+    for heading in ("## Authority And Routing", "## Durable Truth And Recovery", "## Setup, Creation, And Progression"):
+        assert heading in contract
+    assert "Claude" not in contract
 
 
-def test_agents_md_keeps_crlf_and_skill_keeps_lf() -> None:
-    agents = AGENTS.read_bytes()
-    assert agents.count(b"\r\n") == agents.count(b"\n")
+def test_skill_keeps_lf_and_no_agents_md_ships() -> None:
     assert b"\r" not in SKILL.read_bytes()
+    assert not (PLUGIN / "AGENTS.md").exists()
 
 
 @pytest.mark.parametrize(
@@ -47,9 +57,9 @@ def test_agents_md_keeps_crlf_and_skill_keeps_lf() -> None:
         "No romantic or sexual relationship, past or present, begins before 18",
     ],
 )
-def test_agents_md_states_the_040_rules(rule: str) -> None:
-    agents = AGENTS.read_bytes().decode("utf-8").replace("\r\n", "\n")
-    assert " ".join(rule.split()) in " ".join(agents.split())
+def test_the_contract_states_the_040_rules(rule: str) -> None:
+    contract = _contract(SKILL.read_bytes().decode("utf-8"))
+    assert " ".join(rule.split()) in " ".join(contract.split())
 
 
 @pytest.mark.parametrize(
@@ -71,7 +81,7 @@ def test_play_skill_states_the_040_rules(rule: str) -> None:
 
 
 def test_plugin_manifest_is_064() -> None:
-    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    manifest = json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))
     assert manifest["version"] == "0.6.4"
 
 

@@ -12,6 +12,20 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 
+@pytest.fixture
+def lint_default_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The presentation lint on by default, as on Claude Code.
+
+    This plugin ships it off (no Antigravity hook sees the finished reply
+    yet); the modules that test the lint itself run with the engine's
+    original default.
+    """
+
+    import repog_runtime
+
+    monkeypatch.setitem(repog_runtime.RUNTIME_DEFAULTS, "presentation_lint", "on")
+
+
 CURRENT_STATE = """campaign_id: test_campaign
 mode: lite
 memory_version: 3

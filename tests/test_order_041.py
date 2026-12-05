@@ -66,7 +66,7 @@ def test_an_older_profile_value_stays_valid() -> None:
 
 SHIPPED = [
     path
-    for pattern in ("AGENTS.md", "README.md", "skills/**/*.md", "workflows/**/*.md", "output-styles/*.md", "agents/*.md", "tools/README.md")
+    for pattern in ("README.md", "skills/**/*.md", "workflows/**/*.md", "tools/README.md")
     for path in PLUGIN.glob(pattern)
 ]
 
@@ -319,15 +319,19 @@ def test_a_reset_brings_the_card_back(campaign: Path) -> None:
 
 
 def test_the_card_names_this_install_s_launcher() -> None:
+    import launcher
+
     line = scene_capsule.format_card()[0]
-    launcher = Path(line.split('sh "', 1)[1].split('"', 1)[0])
-    assert launcher.is_file() and launcher.name == "repog.sh"
+    assert launcher.helper_command() in line
+    assert line.count(launcher.PAYLOAD_FILE) == 2  # written there, then passed as --input-file
+    helper = Path(line.split(' -X utf8 -B "', 1)[1].split('"', 1)[0].replace("<helper>", "rpg_state"))
+    assert helper.is_file() and helper.parent.name == "tools"
 
 
 def test_the_card_fits_the_host_limit_after_the_fullest_capsule() -> None:
-    import hook_entry
+    import antigravity_hook
 
-    assert scene_capsule.FULL_MAX + len("\n".join(scene_capsule.format_card())) + 1 < hook_entry.MAX_CONTEXT
+    assert scene_capsule.FULL_MAX + len("\n".join(scene_capsule.format_card())) + 1 < antigravity_hook.MAX_CONTEXT
 
 
 def test_the_writer_accepts_the_card_s_commit_shape(campaign: Path) -> None:

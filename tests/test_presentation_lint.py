@@ -31,6 +31,9 @@ from presentation_lint import (
 )
 from repog_runtime import read_jsonl
 
+# These tests exercise the presentation lint, which this plugin ships off.
+pytestmark = pytest.mark.usefixtures("lint_default_on")
+
 
 TOOLS = Path(presentation_lint.__file__).resolve().parent
 TEMPLATES = TOOLS.parent / "templates" / "campaign"
@@ -966,6 +969,9 @@ def test_cli_hook_reads_stdin_with_a_bom_and_prints_nothing(campaign: Path, tmp_
     transcript = tmp_path / "session.jsonl"
     reply = "Valdar başka bir şey demedi. Ayla cevabını bekliyor."
     transcript.write_bytes(_transcript_bytes([_user(PROMPT_TR, "u-1"), _assistant(_text(reply))]))
+    # A separate process does not see the test default: switch the lint on in the profile.
+    profile = campaign / "play_profile.yaml"
+    profile.write_bytes(profile.read_bytes() + b"runtime:\n  presentation_lint: on\n")
     event = json.dumps(_event(tmp_path, transcript), ensure_ascii=False).encode("utf-8")
     completed = _cli("hook", stdin=b"\xef\xbb\xbf" + event, cwd=tmp_path / "work")
     assert (completed.returncode, completed.stdout, completed.stderr) == (0, b"", b"")

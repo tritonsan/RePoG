@@ -165,7 +165,7 @@ class DeepBuilder:
 
     def fill_stage_one_records(self) -> None:
         boundaries = self.campaign / "boundaries.md"
-        _replace(boundaries, "| Sexual content | avoid / fade before it starts / implied, no explicit description |",
+        _replace(boundaries, "| Sexual content | avoid / fade before it starts / implied / open |",
                  "| Sexual content | fade before it starts |")
         _replace(boundaries, "| Harm to children | mentioned or offscreen / avoid |", "| Harm to children | avoid |")
 
@@ -547,7 +547,7 @@ def test_stage_one_completion_checks_language_and_content_rows(tmp_path: Path) -
     builder.record_stage(STAGES[0])
     _replace(builder.campaign / "boundaries.md", "| Graphic violence against children on the page | never (fixed) |",
              "| Graphic violence against children on the page | open |")
-    _replace(builder.campaign / "boundaries.md", "| Sexual content | avoid / fade before it starts / implied, no explicit description |",
+    _replace(builder.campaign / "boundaries.md", "| Sexual content | avoid / fade before it starts / implied / open |",
              "| Sexual content | described directly |")
     _replace(builder.campaign / "play_profile.yaml", "\n  language: en\n", "\n  language: auto\n")
     before = _bytes(builder.campaign)
@@ -567,7 +567,7 @@ def test_stage_one_completion_checks_language_and_content_rows(tmp_path: Path) -
     _replace(builder.campaign / "boundaries.md", "| Graphic violence against children on the page | open |",
              "| Graphic violence against children on the page | never (fixed) |")
     _replace(builder.campaign / "boundaries.md", "| Sexual content | described directly |",
-             "| Sexual content | implied, no explicit description |")
+             "| Sexual content | open |")
     _replace(builder.campaign / "boundaries.md", "| Harm to children | mentioned or offscreen / avoid |",
              "| Harm to children | mentioned or offscreen |")
     assert builder.complete(STAGES[0])["completed_stage"] == STAGES[0]

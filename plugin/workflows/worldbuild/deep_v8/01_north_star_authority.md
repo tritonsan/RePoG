@@ -29,7 +29,7 @@ Use the manifest decision ids in this order:
 2. `01_player_fantasy_tone_and_non_goals` — desired play, tone, and what the
    campaign must not become.
 3. `01_content_boundaries` — run `../playbooks/content_boundaries.md`: the
-   notice, the two fixed rows, the per-row settings, the limits the GM states,
+   notice, the two fixed rows, the per-row settings, the acceptance statement,
    and an optional stop word. Limits remain editable in play without cost.
 4. `01_agency_authorship_and_consequence` — Player-character authorship and the
    accepted consequence ceiling.

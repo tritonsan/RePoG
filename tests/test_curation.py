@@ -15,8 +15,6 @@ import curation
 import owner_ops
 
 
-AGENT_FILE = Path(__file__).resolve().parents[1] / "plugin" / "agents" / "repog-curator.md"
-
 STACKED_NOTE = (
     "# Ervin\n\n- Tier: T2\n\n## Agency Card\n\n- Voice rhythm: clipped.\n\n"
     "## Current State (day 22)\n\nGuarding the mill. Only Ilse knows he limps.\n\n"
@@ -719,70 +717,6 @@ def test_cli_validate(campaign: Path, capsys: pytest.CaptureFixture[str]) -> Non
 # ---------------------------------------------------------------------------
 # Agent definition
 # ---------------------------------------------------------------------------
-
-
-def _agent_parts() -> tuple[dict[str, str], str]:
-    raw = AGENT_FILE.read_bytes()
-    assert b"\r" not in raw
-    text = raw.decode("utf-8")
-    match = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.S)
-    assert match, "agent file needs YAML frontmatter"
-    fields = dict(line.split(": ", 1) for line in match.group(1).splitlines())
-    return fields, match.group(2)
-
-
-def test_agent_frontmatter() -> None:
-    fields, _ = _agent_parts()
-    assert fields["name"] == "repog-curator"
-    assert fields["tools"] == "Read, Grep, Glob, Write"
-    assert fields["model"] == "inherit"
-    for trigger in ("stacked_sections", "owner_size_budget", "Core block", "full distill", "never use it for ordinary turns"):
-        assert trigger in fields["description"]
-
-
-def test_agent_frontmatter_values_survive_a_yaml_parser() -> None:
-    """Plain YAML scalars end at ' #' (a comment) and break at ': '.
-
-    The first draft wrote 'missing a ## Core block', so a YAML parser cut the
-    description there and dropped the 'never use it for ordinary turns' limit.
-    """
-
-    fields, _ = _agent_parts()
-    for key, value in fields.items():
-        assert " #" not in value, f"{key} would be cut at a YAML comment"
-        assert ": " not in value, f"{key} is not a valid plain YAML scalar"
-        assert not value.startswith(("'", '"', "#", "&", "*", "!", "|", ">", "%", "@", "`", "[", "{"))
-    yaml = pytest.importorskip("yaml")
-    raw = AGENT_FILE.read_text(encoding="utf-8")
-    parsed = yaml.safe_load(raw.split("---\n")[1])
-    assert parsed["description"] == fields["description"]
-    assert parsed["description"].endswith("persistence, or narration.")
-
-
-def test_agent_body_is_compact_and_names_the_contract() -> None:
-    _, body = _agent_parts()
-    assert len(body.encode("utf-8")) < 4096
-    for phrase in (
-        ".repog-runtime/curation/<curation_id>.json",
-        "Write nothing else",
-        "base_hashes",
-        "## Now",
-        "## History",
-        "## Core",
-        "verbatim",
-        "language",
-        "one line",
-        # Read pages long files; replace_section spans subsections; a split
-        # apply must never lose text moved between files.
-        "offset and limit",
-        "deeper subsections included",
-        "never move text from one file to another",
-    ):
-        assert phrase in body
-    keys = re.search(r"```json\n(.*?)```", body, re.S)
-    assert keys is not None
-    example = json.loads(keys.group(1).replace("<packet>", "x").replace("<one line>", "y").replace("<packet hash>", "0" * 64))
-    assert set(example) == curation.PAYLOAD_KEYS
 
 
 # ---------------------------------------------------------------------------
@@ -1525,16 +1459,6 @@ def test_cli_target_keeps_an_equals_sign_in_the_file_name(value: str, expected: 
     assert curation._parse_target(value) == expected
 
 
-def test_agent_prompt_states_the_limits_the_validator_enforces() -> None:
-    _, body = _agent_parts()
-    # A longer reason, an extra op key, or a Core block that splits the
-    # Agency Card used to get a whole proposal rejected or break the note.
-    assert f"at most {curation.MAX_REASON} characters" in body
-    assert "with no other keys" in body
-    assert "never inside another section" in body
-    assert "Agency Card field" in body
-
-
 # ---------------------------------------------------------------------------
 # 0.4.0: targets from curation_due.json and the records language
 # ---------------------------------------------------------------------------
@@ -1800,9 +1724,3 @@ def test_the_packet_names_the_records_language(campaign: Path, narration: str, e
     profile.write_bytes(profile.read_bytes() + narration.encode("utf-8"))
     assert curation.build_packet(campaign, [("threads.md", "x")])["records_language"] == expected
 
-
-def test_agent_writes_folded_text_in_the_records_language() -> None:
-    fields, body = _agent_parts()
-    assert "`records_language`" in body and "translating" in body
-    assert "keep the structure as is" in body
-    assert "curation_due.json" in fields["description"]

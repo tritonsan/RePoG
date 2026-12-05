@@ -41,8 +41,7 @@ deterministic read of owners, and the owners stay authoritative: read the owner
 before asserting or changing a fact the capsule points to. Act on its status
 lines when they appear: `[order]` names a turn-order slip to correct this turn;
 `[habits]` names the presentation habits of recent replies to keep out of this
-one; `[curation] due` names notes waiting for the curator (launch it, or fold
-them at the next distill under `boundary_curator: inline`); `[state]` gives the
+one; `[curation] due` names notes to fold at the next distill; `[state]` gives the
 revision and the `current_state.yaml` keys a payload may use; and a `does not
 know` line under a present NPC is knowledge that NPC must not show. `directives.md`
 holds the Player's standing table rules; follow every active row in scope, and

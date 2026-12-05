@@ -23,6 +23,9 @@ import roll_dice
 import scene_capsule
 from repog_runtime import runtime_settings
 
+# These tests exercise the presentation lint, which this plugin ships off.
+pytestmark = pytest.mark.usefixtures("lint_default_on")
+
 
 SESSION = "session-1"
 DIRECTIVES_HEAD = (

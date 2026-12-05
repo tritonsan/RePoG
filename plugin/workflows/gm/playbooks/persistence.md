@@ -127,7 +127,7 @@ it is durable and carries the anchor in that same commit. See
 - `soft + ordinary`: no write, counter, dashboard refresh, or check.
 - `soft + scene_checkpoint`: invoke
   `python tools/rpg_state.py campaign commit-checkpoint --input-file -` once,
-  with the JSON in a quoted heredoc, the checkpoint, and optional active-cast
+  with the JSON as its input, the checkpoint, and optional active-cast
   ops. The writer copies the scene id, mode, and anchor into `scene_frame`. It
   creates no continuity revision. It may also carry `directives.md` and
   `glossary.md` ops, so a turn whose only change is an OOC table rule commits

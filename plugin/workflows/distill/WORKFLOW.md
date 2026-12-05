@@ -313,7 +313,7 @@ a later commit fills what the new tier needs and lists it in `card_refresh`.
 
 ## Boundary Curator
 
-`play_profile.yaml.runtime.boundary_curator` (default `background`) decides who
+`play_profile.yaml.runtime.boundary_curator` (default `inline`) decides who
 folds the notes a distill lists as due. `commit-distill` writes them to
 `campaign/.repog-runtime/curation_due.json` and returns them as
 `curation_due`: the targets in `deferred_reconcile`, and the files its
@@ -325,26 +325,17 @@ post-commit check flags as `cast_dead_listed`, `relationship_dead_active`,
 and deletes the file when none remain. A `session_log_size` warning is answered
 by log rotation instead; no curator edits the log.
 
-- `background`: right after the distill call, build the packet with
-  `python tools/curation.py packet campaign`, which takes its targets from the
-  due list. For a flagged file the list lacks, such as an `owner_size_budget`
-  warning, add `--target PATH=REASON`; the packet holds it beside every due
-  note, never in their place. Launch the
-  `repog:repog-curator` agent in the background with the packet JSON as its
-  prompt. Never wait for it. The prompt hook applies its staged
-  file through `rpg_state.py campaign commit-curation --apply-staged` only
-  while every target is unchanged; a file with a stale target is rejected
-  whole. The hook records each run in
-  `campaign/.repog-runtime/curation/last_result.json`, and the next capsule
-  shows a rejected or deferred proposal once.
-- `inline`: make the same folds yourself in the next commit-distill payload;
+- `inline`: fold the due notes yourself in the next commit-distill payload;
   a target the writer lists only after this distill waits for the next one.
+  This install has no background curator agent.
 - `off`: skip this step.
 
-When a capsule reports `[curation] rejected <id>`, those notes are still
-unfolded: at the next distill, build a new packet from the current files and
-launch the curator again; never move the rejected file back. A `deferred`
-proposal stays staged, and the next prompt retries it.
+This install stages no curator edits. A capsule line `[curation] staged`
+comes only from a campaign that another edition's background curator worked
+on: at the next full distill, run `rpg_state.py campaign commit-curation
+--apply-staged` once. It applies each staged file whose notes are unchanged
+and files a stale one under `rejected/`; fold the notes it rejected yourself
+in the next commit-distill payload, and never move a rejected file back.
 
 A fold keeps one current `## Now`, a short `## Details` list for still-true
 facts that do not fit it, and a short `## History` line list; a `## Core` holds
@@ -356,10 +347,10 @@ commit.
 ## Continuity Audit
 
 Every `runtime.continuity_audit_every` revisions (default 40; `0` turns it
-off) the capsule shows `[continuity] audit due`. Build the packet with
-`python tools/continuity.py packet campaign` and launch
-`repog:repog-continuity-auditor` in the background with it, the way the
-curator runs, and do not wait. Its findings are contradictions between records,
+off) the capsule shows `[continuity] audit due`. Before the next full distill
+call, run the audit yourself as `continuity_audit.md` in this folder says: it
+builds the packet with `python tools/continuity.py packet campaign` and writes
+one findings file. Its findings are contradictions between records,
 or between records and the play, each with the canonical statement and the
 fix; the capsule shows them as `[continuity] N open`. Until one is closed, tell
 only its canon.

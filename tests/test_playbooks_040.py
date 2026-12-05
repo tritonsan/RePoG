@@ -33,7 +33,7 @@ VISUALS = "workflows/gm/playbooks/visuals.md"
 DISTILL = "workflows/distill/WORKFLOW.md"
 CREATION = "workflows/reference/creation.md"
 CHARACTER = "templates/campaign/characters/_template.md"
-STYLE = "output-styles/repog.md"
+SKILL = "skills/play/SKILL.md"
 README = "README.md"
 HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*$")
 HEREDOC_JSON_RE = re.compile(r"<<'JSON'\n(.*?)\nJSON\n", re.S)
@@ -179,26 +179,25 @@ def test_reply_notes_match_the_order() -> None:
 
 
 def test_no_shipped_instruction_ends_a_turn_on_a_tool_call() -> None:
-    paths = [PLUGIN / STYLE, PLUGIN / README, PLUGIN / DISTILL, *sorted((PLUGIN / "workflows" / "gm").rglob("*.md"))]
+    paths = [PLUGIN / SKILL, PLUGIN / README, PLUGIN / DISTILL, *sorted((PLUGIN / "workflows" / "gm").rglob("*.md"))]
     for path in paths:
         flat = _flat(path.read_bytes().decode("utf-8"))
         for phrase in ("write no text after", "no text after it", "with no text after"):
             assert phrase not in flat, (path.name, phrase)
 
 
-def test_output_style_reply_last_limits_and_host_nudge() -> None:
-    flat = _flat(_text(STYLE))
-    assert "any text you write before or between tool calls becomes part of it" in flat
-    assert "then write the whole reply as finished prose, the last message of the turn" in flat
-    assert "never a summary of it or only its last line" in flat
-    assert "one fixed, plain sentence out of character, the same sentence each time" in flat
-    assert "never go a little further with each push" in flat
-    assert "On the second push, explain plainly out of character" in flat
-    nudge = flat[flat.index("The host may remind you") :]
-    assert "had no visible output, the Player has seen nothing: send the whole reply now" in nudge
-    assert "one natural waiting sentence in the Player's language" in nudge
-    for word in ("saving", "records", "files", "checks", "errors", "tools"):
-        assert word in nudge.split("then finish the work")[0], word
+def test_play_skill_reply_last_limits_and_host_nudge() -> None:
+    """Antigravity has no output style, so the play skill carries its rules."""
+
+    flat = _flat(_text(SKILL))
+    assert "then the whole reply as text, the turn's last message" in flat
+    assert "Text before or between tool calls is visible" in flat
+    assert "never a summary or a last line" in flat
+    assert "decline that part in one fixed, plain OOC sentence" in flat
+    assert "Asking again earns no more; at the second push, explain plainly OOC why the limit holds" in flat
+    nudge = flat[flat.index("If the host says you have been quiet") :]
+    assert "else one natural waiting sentence in the Player's language, with no backend words" in nudge
+    assert "If it says your response had no visible output, send the whole reply" in nudge
 
 
 # ---------------------------------------------------------------------------
@@ -424,7 +423,8 @@ def test_curation_due_rules_match_the_writer() -> None:
     documented = set(re.findall(r"`([a-z_]+)`", listed))
     assert {"now_overflow", "records_language_mismatch", "stacked_sections", "note_core_missing"} <= documented
     assert "`curation_due`" in curator and "curation_due.json" in curator
-    assert "`python tools/curation.py packet campaign`" in curator
+    assert "fold the due notes yourself in the next commit-distill payload" in curator
+    assert "curation.py packet" not in curator  # no background curator here
     rpg_state = _with_feature("rpg_state", "CURATION_DUE_RULES")
     # `death_projection` is a commit-durable warning that no full check emits,
     # so no distill lists a path for it; its stale rows return as gated findings.
@@ -453,8 +453,8 @@ def test_curation_packet_needs_no_target_when_notes_are_due(
 
 
 def test_an_extra_packet_target_keeps_the_notes_due(campaign: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    curator = _flat(_section(_text(DISTILL), "Boundary Curator"))
-    assert "add `--target PATH=REASON`; the packet holds it beside every due note, never in their place" in curator
+    # This install folds due notes inline, so no workflow builds a packet; the
+    # helper still keeps every due note beside an extra target.
     curation = _with_feature("curation", "due_targets")
     (campaign / "places" / "harbor.md").write_text("# Harbor\n\n## Now\n\nQuiet.\n", encoding="utf-8")
     runtime = campaign / ".repog-runtime"
@@ -522,15 +522,18 @@ def test_check_style_runs_only_with_the_lint_off(campaign: Path, capsys: pytest.
         findings = check_state.check_campaign(campaign, scope="full")["findings"]
         return any(finding["rule"] == "style_state_inert" for finding in findings)
 
-    # The fixture has no runtime block, so the lint is on and keeps the memory:
-    # the empty style state the workflows leave alone draws no warning.
-    assert not inert()
-    # With the lint off, check_style keeps it: one documented sample clears the warning.
-    profile = campaign / "play_profile.yaml"
-    profile.write_text(profile.read_text(encoding="utf-8") + "runtime:\n  presentation_lint: off\n", encoding="utf-8")
+    # The fixture has no runtime block, and this install's lint defaults to off,
+    # so check_style keeps the memory: one documented sample clears the warning.
     assert inert()
     assert check_style.main(_documented_check_style_argv(state)) == 0
     capsys.readouterr()
+    assert not inert()
+    # With the lint switched on it keeps the memory: an empty style state the
+    # workflows leave alone draws no warning.
+    shutil.copy(TEMPLATES / "style_state.json", state)
+    assert inert()
+    profile = campaign / "play_profile.yaml"
+    profile.write_text(profile.read_text(encoding="utf-8") + "runtime:\n  presentation_lint: on\n", encoding="utf-8")
     assert not inert()
 
 
@@ -970,22 +973,29 @@ def test_readme_warning_text_in_both_languages() -> None:
     assert len(quotes) == 2
     english, turkish = quotes
     assert english.startswith("**Before you play.** RePoG is for adults 18+ only")
-    assert "Sexual content involving anyone under 18 is never written, not even in a backstory." in english
-    assert "rewind with `/rewind` or start a new session" in english
+    assert "no one under 18 appears in any sexual or romantic context, not even in a backstory or a hint" in english
+    assert "violence against children is never shown graphically on the page" in english
+    assert (
+        "Everything you approve here remains subject to the content and safety policies of the model running "
+        "this session and its provider"
+    ) in english
     assert turkish.startswith("**Oynamadan önce.** RePoG yalnızca 18 yaş üstü içindir")
-    assert "18 yaşından küçük biriyle ilgili cinsel içerik, geçmiş hikâyede bile olsa, hiçbir koşulda yazılmaz." in turkish
-    assert "`/rewind` ile geri al" in turkish
+    assert "18 yaşından küçük hiç kimse, geçmiş hikâyede ya da imada bile, cinsel veya romantik bir bağlamda yer almaz" in turkish
+    assert (
+        "Burada onayladığın her şey, bu oturumu çalıştıran modelin ve sağlayıcısının içerik ve güvenlik "
+        "politikalarına bağlıdır"
+    ) in turkish
     flat = _flat(section)
     assert "no one under 18 appears in any sexual or romantic context, backstory and hints included" in flat
-    assert "open, fade, or avoid" not in flat
+    for gone in ("/rewind", "Anthropic", "Usage Policy", "Kullanım Politikası"):
+        assert gone not in flat
 
 
 def test_readme_hook_disclosure_names_what_is_stored() -> None:
     flat = _flat(_text(README))
-    assert "reads the current session's last turn" in flat
-    assert "It stores counts and short snippets, never full text" in flat
-    assert "your message's language code" in flat
-    assert "first 300 characters" not in flat
-    assert "`campaign/.repog-runtime/curation_due.json`" in flat
-    assert "the last turn's order" in flat and "`order_last.json`" in flat
-    assert "After a compaction or a resume it also prints up to 1,500 characters" in flat
+    assert "**Hooks:** two, both running `tools/antigravity_hook.py`" in flat
+    assert "on the first model call for each of your messages" in flat
+    assert "It keeps numbers and hashes in `campaign/.repog-runtime/antigravity_hook.json`, never the text of a message" in flat
+    assert "nothing they read or write leaves your computer" in flat
+    for gone in ("Stop hook", "UserPromptSubmit", "order_last.json", "lint_history", "first 300 characters"):
+        assert gone not in flat

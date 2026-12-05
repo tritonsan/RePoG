@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 import sys
 import types
@@ -18,7 +17,6 @@ import rpg_state
 
 
 PLUGIN = Path(__file__).resolve().parents[1] / "plugin"
-SH = shutil.which("sh")
 
 
 def _read(campaign: Path, relative: str) -> str:
@@ -111,21 +109,47 @@ def test_utf8_input_with_a_bom_needs_no_warning(campaign: Path, tmp_path: Path, 
     assert not [item for item in out["warnings"] if item["rule"].startswith("input_decoded")]
 
 
-def test_launcher_exports_utf8_settings() -> None:
-    script = (PLUGIN / "scripts" / "repog.sh").read_text(encoding="utf-8")
-    assert "PYTHONUTF8=1" in script and "PYTHONIOENCODING=utf-8" in script
-    assert "export PYTHONUTF8 PYTHONIOENCODING" in script
+def test_launcher_runs_helpers_in_utf8_mode() -> None:
+    import launcher
+
+    command = launcher.helper_command("rpg_state")
+    assert " -X utf8 -B " in command
+    assert command.endswith(f'"{(PLUGIN / "tools").as_posix()}/rpg_state.py"')
+    assert launcher.PAYLOAD_FILE == "campaign/.repog-runtime/payload.json"
 
 
-@pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
 def test_launcher_runs_the_template_helper(campaign: Path) -> None:
+    import launcher
+
+    # The command exactly as the hook notice gives it, run by the platform shell.
     completed = subprocess.run(
-        [SH, str(PLUGIN / "scripts" / "repog.sh"), "rpg_state", str(campaign), "template", "--kind", "checkpoint"],
+        f'{launcher.helper_command("rpg_state")} "{campaign.as_posix()}" template --kind checkpoint',
+        shell=True,
         capture_output=True,
         timeout=60,
     )
     assert completed.returncode == 0, completed.stderr
     assert json.loads(completed.stdout.decode("utf-8"))["payload"]["expected_continuity_revision"] == 0
+
+
+def test_the_documented_payload_file_reaches_the_writer(campaign: Path) -> None:
+    import launcher
+
+    payload = campaign.parent / launcher.PAYLOAD_FILE
+    payload.parent.mkdir(parents=True, exist_ok=True)
+    body = {"operation_id": "d-file", "expected_continuity_revision": 0, "trigger": "Ilse'nin gemisi Şubat'ta geldi."}
+    payload.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+    completed = subprocess.run(
+        f"{launcher.helper_command('rpg_state')} campaign commit-distill --input-file {launcher.PAYLOAD_FILE}",
+        shell=True,
+        cwd=campaign.parent,
+        capture_output=True,
+        timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr
+    result = json.loads(completed.stdout.decode("utf-8"))
+    assert result["ok"] is True
+    assert not [item for item in result["warnings"] if item["rule"].startswith("input_decoded")]
 
 
 # ---------------------------------------------------------------------------
