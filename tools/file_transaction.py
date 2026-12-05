@@ -17,6 +17,7 @@ import shutil
 import stat
 import tempfile
 import threading
+import unicodedata
 import uuid
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterator, Mapping
@@ -93,6 +94,16 @@ def target_path(root: Path, value: str | Path) -> tuple[str, Path]:
     if path.exists() and not path.is_file():
         raise FileTransactionError("path_forbidden", "transaction target must be a regular file")
     return value, path
+
+
+def _same_file_key(relative: str) -> str:
+    """One key per target whatever the spelling, where file systems fold case or normalization.
+
+    `os.path.normcase` folds case only on Windows, but macOS also opens two
+    spellings of one name as one file, so a batch would write it twice.
+    """
+
+    return unicodedata.normalize("NFC", relative).casefold()
 
 
 @contextlib.contextmanager
@@ -248,7 +259,7 @@ def _validated_journal(root: Path, journal: Path) -> tuple[dict, list[tuple[Path
         if not isinstance(record, dict) or set(record) != {"path", "before", "after"}:
             raise FileTransactionError("recovery_required", "transaction target record is invalid")
         relative, target = target_path(root, record["path"])
-        normalized = os.path.normcase(str(target))
+        normalized = _same_file_key(relative)
         if normalized in seen:
             raise FileTransactionError("recovery_required", "duplicate transaction target")
         seen.add(normalized)
@@ -345,7 +356,7 @@ def commit_files(
     seen = set()
     for relative, payload in changes.items():
         relative, target = target_path(root, relative)
-        key = os.path.normcase(str(target))
+        key = _same_file_key(relative)
         if key in seen or (payload is not None and not isinstance(payload, bytes)):
             raise FileTransactionError("input_invalid", "transaction targets must be unique byte payloads")
         seen.add(key)

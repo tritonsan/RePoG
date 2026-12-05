@@ -443,6 +443,27 @@ def test_staging_path_rejects_a_bad_id(campaign: Path) -> None:
     assert caught.value.category == "input_invalid"
 
 
+def test_the_run_record_is_reserved_in_every_spelling(campaign: Path) -> None:
+    # A case-insensitive volume opens last_result.json under each of these
+    # names, and on macOS resolve() keeps the name as written.
+    folder = curation.curation_dir(campaign)
+    for name in ("Last_Result", "LAST_RESULT"):
+        assert not curation.is_staging_path(campaign, folder / f"{name}.json")
+        with pytest.raises(curation.CurationError) as caught:
+            curation.staging_path(campaign, name)
+        assert caught.value.category == "input_invalid" and "reserved" in str(caught.value)
+    # A record spelled another way is no proposal, and the guard still refuses it.
+    _write(folder / "Last_Result.json", "{}")
+    assert curation.list_staged(campaign) == []
+    assert not curation.is_staging_path(campaign, folder / "Last_Result.json")
+    # Nor does an issued packet under that name count.
+    _write(
+        campaign / ".repog-runtime" / "curation_issued.json",
+        json.dumps({"packets": [{"curation_id": "Last_Result", "issued_ns": time.time_ns(), "base_hashes": {}}]}),
+    )
+    assert curation.issued_packets(campaign) == []
+
+
 @pytest.mark.parametrize("outcome", ["applied", "rejected"])
 def test_move_processed(campaign: Path, outcome: str) -> None:
     staged = _stage(campaign, _payload(campaign))

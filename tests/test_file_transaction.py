@@ -453,3 +453,29 @@ def test_legacy_sentinel_requires_explicit_inspection(tmp_path):
     (tmp_path / ".agent_seat_state.json.lock").write_text("")
     with pytest.raises(agent_seat.AgentSeatError, match=".agent_seat_state.json.lock"):
         agent_seat._update(path, lambda state: {"idempotent": True})
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("note.md", "Note.md"), ("été.md", "été.md")],
+    ids=["case", "normalization"],
+)
+def test_two_spellings_of_one_file_are_one_target(tmp_path: Path, first: str, second: str) -> None:
+    # os.path.normcase folds case only on Windows; macOS opens both spellings
+    # as one file too, so the batch would write it twice and lose a payload.
+    (tmp_path / first).write_bytes(b"before")
+    with tx.campaign_lock(tmp_path), pytest.raises(tx.FileTransactionError, match="unique") as caught:
+        tx.commit_files(tmp_path, {first: b"first", second: b"second"})
+    assert caught.value.category == "input_invalid"
+    assert (tmp_path / first).read_bytes() == b"before"
+
+
+def test_a_journal_naming_one_target_in_two_spellings_is_refused(tmp_path: Path) -> None:
+    journal = interrupt_batch(tmp_path)
+    manifest_path = journal / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["targets"][1]["path"] = "A.md"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with tx.campaign_lock(tmp_path), pytest.raises(tx.FileTransactionError, match="duplicate transaction target"):
+        tx.recover(tmp_path)
+    assert (tmp_path / "a.md").read_bytes() == b"after a"
