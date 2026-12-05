@@ -66,10 +66,9 @@ a later conversation, say `Continue my RePoG campaign.`
     message.
 - **Optional local view:** the Dashboard server binds to `127.0.0.1` and starts
   only when you ask for it.
-- **Left out:** image generation, the Companion View, browser-agent seats,
-  supporting agents, the per-reply presentation lint, and the release and
-  packaging tools. The Game Master tidies notes and runs continuity audits
-  itself at a full distill.
+- **Left out:** image generation, the Companion View, supporting agents, the
+  per-reply presentation lint, and the release and packaging tools. The Game
+  Master tidies notes and runs continuity audits itself at a full distill.
 
 ## Runtime Switches
 

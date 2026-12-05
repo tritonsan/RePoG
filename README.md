@@ -10,11 +10,12 @@ for development and is never shipped. Player instructions are in
 - `tests/`: the pytest suite for the helpers, the hook adapter, and the
   package (`python -B -m pytest tests`). It runs the strict validation too
   when `agy` is installed.
-- `docs/design/`: design notes per release, shared with the Claude Code
-  edition.
+- Design notes for each release live with the Claude Code edition, in
+  `claude-plugin/docs/design/` of the RePoG repository.
 
 This edition shares its engine with the RePoG Claude Code plugin and is
 developed as a branch of that plugin's project: engine fixes arrive by merging
-it. What differs here is the Antigravity package (`plugin.json`, `hooks.json`,
-`tools/antigravity_hook.py`, `tools/launcher.py`), the play skill, and the
-content defaults.
+it. Delete any `docs/` folder such a merge brings in; the notes are kept only
+there. What differs here is the Antigravity package (`plugin.json`,
+`hooks.json`, `tools/antigravity_hook.py`, `tools/launcher.py`), the play skill,
+and the content defaults.

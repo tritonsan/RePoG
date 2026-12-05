@@ -6,7 +6,7 @@
     "campaign": {
       "setting": "The fictional small port of Kiyi during an ordinary repair shift.",
       "promise": "Quiet practical inquiry and useful craft in a world whose people have their own work. No required committee or guild-politics plot.",
-      "profile": "Turkish, second person, present, close camera, dynamic response length, plain dialogue, fictional grounding, judgment-only resolution, abstract tracking, advancement none, optional surfaces and Agent Seats off.",
+      "profile": "Turkish, second person, present, close camera, dynamic response length, plain dialogue, fictional grounding, judgment-only resolution, abstract tracking, advancement none, optional surfaces off.",
       "current_act": "act_pulley: What becomes of the faulty pulley during this repair shift? Reachable scope is the public workshop and nearby quay. Close when its practical disposition is established, including a justified repair, referral, or explicit decision to leave it alone. No mandatory successful repair."
     },
     "player": {
