@@ -118,7 +118,7 @@ def _text(text: str) -> dict[str, Any]:
 
 
 def test_a_scene_kept_in_the_reasoning_leaves_only_a_few_words() -> None:
-    # What the G3 session did: nothing visible before the commit, one line after it.
+    # The turn 0.4.1 fixed: nothing visible before the commit, one line after it.
     order = repog_runtime.turn_order(_turn(_tool(), _text('She weighs the glasses. "Not on the roof."')))
     assert order == {"observed": "commit_first", "final_text": True, "reply_words": 8}
     assert order["reply_words"] < repog_runtime.SHORT_REPLY_WORDS

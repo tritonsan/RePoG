@@ -18,7 +18,7 @@ import roll_dice
 
 NOW = "2026-11-04T12:00:00Z"
 
-# Five bands in the shape the G2 campaign used, on 2d6.
+# Five bands on 2d6, the shape a long campaign's profile can take.
 GRADED = """mechanics:
   dice_mode: open_gm_rolls
   resolution:
@@ -76,7 +76,7 @@ def _set_revision(campaign: Path, revision: int) -> None:
 def _call(**overrides: object) -> dict:
     call = {
         "actor": "Mira",
-        "axis": "street_sense",
+        "axis": "harbor_sense",
         "value": 5,
         "difficulty": 9,
         "factors": [{"label": "high ground", "modifier": 1}],
@@ -288,8 +288,8 @@ def test_a_key_pairing_a_success_word_with_a_failure_word_describes_the_bad_band
     call = roll_dice.normalize_call(_call(difficulty=13, factors=[], stakes=stakes))
     critical = roll_dice.display_line(call, {"dice": [6, 6], "band": "critical"}, entries, "en")
     failure = roll_dice.display_line(call, {"dice": [1, 1], "band": "failure"}, entries, "en")
-    assert critical == "Mira · street sense 5 vs 13 → 6+6 = critical · she escapes"
-    assert failure == "Mira · street sense 5 vs 13 → 1+1 = failure · falls into the harbour"
+    assert critical == "Mira · harbor sense 5 vs 13 → 6+6 = critical · she escapes"
+    assert failure == "Mira · harbor sense 5 vs 13 → 1+1 = failure · falls into the harbour"
     assert roll_dice.stakes_warnings(entries, roll_dice.call_odds(call, 2, 6, GRADED_BANDS), GRADED_BANDS) == []
     turkish = roll_dice.stakes_entries(
         "başarı: kaçar; kısmi: haritayı düşürür; kritik başarısızlık: limana düşer", GRADED_BANDS
@@ -392,7 +392,7 @@ def test_display_line_in_english_with_the_unkeyed_stakes(graded: Path) -> None:
     label = {"success_with_cost": "success with cost", "partial_or_loss": "partial or loss"}.get(
         result["band"], result["band"]
     )
-    expected = f"Mira · street sense 5 + 1 vs 9 → {dice} = {label} · at stake: the courier slips into the crowd"
+    expected = f"Mira · harbor sense 5 + 1 vs 9 → {dice} = {label} · at stake: the courier slips into the crowd"
     assert result["display"] == expected
 
 
@@ -400,12 +400,12 @@ def test_display_line_in_turkish_shows_the_keyed_clause(graded: Path) -> None:
     _language(graded, "tr")
     stakes = "kritik: gemiyi alır; temiz: kaçar; bedel: yaralanır; kısmi: iz bırakır"
     result = _roll(graded, "kovalama", actor="Işıl", difficulty=4, stakes=stakes)
-    assert result["display"] == "Işıl · street sense 5 + 1 karşı 4 → zarsız = kritik · gemiyi alır"
+    assert result["display"] == "Işıl · harbor sense 5 + 1 karşı 4 → zarsız = kritik · gemiyi alır"
     unkeyed = _roll(graded, "kovalama-2", actor="Işıl", difficulty=6, factors=[], stakes="iz bırakır")
-    assert unkeyed["display"] == "Işıl · street sense 5 karşı 6 → zarsız = temiz · risk: iz bırakır"
+    assert unkeyed["display"] == "Işıl · harbor sense 5 karşı 6 → zarsız = temiz · risk: iz bırakır"
     # A template band name is written in the play language, whatever key the GM used.
     costly = _roll(graded, "kovalama-3", actor="Işıl", difficulty=7, factors=[], stakes="cost: yaralanır")
-    assert costly["display"] == "Işıl · street sense 5 karşı 7 → zarsız = bedelli başarı · yaralanır"
+    assert costly["display"] == "Işıl · harbor sense 5 karşı 7 → zarsız = bedelli başarı · yaralanır"
 
 
 @pytest.mark.parametrize(
@@ -441,7 +441,7 @@ def test_display_line_names_the_band_when_its_stakes_are_missing(campaign: Path)
     _language(campaign, "de")
     request = {"roll_id": "x", "die": "1d6", "call": _call(value=3, difficulty=4, factors=[], stakes="Fehlschlag: weg")}
     result = roll_dice.roll_call(campaign, request)
-    assert result["display"] == "Mira · street sense 3 gegen 4 → ohne Wurf = Erfolg"
+    assert result["display"] == "Mira · harbor sense 3 gegen 4 → ohne Wurf = Erfolg"
 
 
 def test_display_line_shows_a_negative_factor_sum_and_is_clipped(graded: Path) -> None:
@@ -520,10 +520,10 @@ def test_an_auto_play_language_follows_the_language_the_lint_detected(graded: Pa
     _language(graded, "auto", "same")
     stakes = "temiz: kaçar; kısmi: iz bırakır"
     before = _roll(graded, "before", difficulty=6, factors=[], stakes=stakes)
-    assert before["display"] == "Mira · street sense 5 vs 6 → no roll = clean · kaçar"
+    assert before["display"] == "Mira · harbor sense 5 vs 6 → no roll = clean · kaçar"
     _lint_record(graded, '{"language": "tr"}')
     after = _roll(graded, "after", difficulty=6, factors=[], stakes=stakes)
-    assert after["display"] == "Mira · street sense 5 karşı 6 → zarsız = temiz · kaçar"
+    assert after["display"] == "Mira · harbor sense 5 karşı 6 → zarsız = temiz · kaçar"
 
 
 def test_every_display_table_has_every_word() -> None:
@@ -583,13 +583,13 @@ def test_axes_counts_receipts_per_actor_and_axis(graded: Path, capsys: pytest.Ca
     _set_revision(graded, 1)
     _roll(graded, "a1", axis="might", difficulty=4)  # certain: auto
     _roll(graded, "a2", axis="Might", difficulty=13)
-    _roll(graded, "a3", actor="Branak", axis="wits", difficulty=13)
+    _roll(graded, "a3", actor="Brovak", axis="wits", difficulty=13)
     roll_dice.reread(graded, {"roll_id": "a2", "reason": "new bands", "new_band": "clean"}, now=NOW)
 
     everything = roll_dice.axes(graded)
     assert everything["receipts"] == 4
     assert everything["axes"] == [
-        {"actor": "Branak", "axis": "wits", "count": 1, "auto": 0},
+        {"actor": "Brovak", "axis": "wits", "count": 1, "auto": 0},
         {"actor": "Mira", "axis": "Might", "count": 3, "auto": 1},
     ]
     assert roll_dice.main(["--campaign", str(graded), "axes", "--since-revision", "1"]) == 0
@@ -597,7 +597,7 @@ def test_axes_counts_receipts_per_actor_and_axis(graded: Path, capsys: pytest.Ca
     assert list(since)[0] == "summary" and since["summary"] == "ok receipts 3 pairs 2"
     assert since["since_revision"] == 1 and since["receipts"] == 3
     assert {(row["actor"], row["axis"]): row["count"] for row in since["axes"]} == {
-        ("Branak", "wits"): 1,
+        ("Brovak", "wits"): 1,
         ("Mira", "might"): 2,
     }
 

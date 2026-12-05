@@ -18,7 +18,7 @@ import owner_ops
 AGENT_FILE = Path(__file__).resolve().parents[1] / "plugin" / "agents" / "repog-curator.md"
 
 STACKED_NOTE = (
-    "# Edric\n\n- Tier: T2\n\n## Agency Card\n\n- Voice rhythm: clipped.\n\n"
+    "# Ervin\n\n- Tier: T2\n\n## Agency Card\n\n- Voice rhythm: clipped.\n\n"
     "## Current State (day 22)\n\nGuarding the mill. Only Ilse knows he limps.\n\n"
     "## Current State (day 72)\n\nBack in town; the mill burned.\n"
 )
@@ -257,7 +257,7 @@ def test_mutation_count_is_capped(campaign: Path) -> None:
         (".repog-runtime/notes.md", "hidden or runtime folder"),
         (".repog-runtime/curation/other.md", "hidden or runtime folder"),
         (".repog-transactions/journal.md", "hidden or runtime folder"),
-        ("characters/.hidden/edric.md", "hidden or runtime folder"),
+        ("characters/.hidden/ervin.md", "hidden or runtime folder"),
         ("current_state.yaml", "must be a Markdown note"),
         ("mechanics_state.json", "must be a Markdown note"),
         ("play_profile.yaml", "must be a Markdown note"),
@@ -421,13 +421,13 @@ def test_list_staged_returns_waiting_json_files_oldest_first(campaign: Path) -> 
 
 
 def test_staging_path_and_guard(campaign: Path) -> None:
-    path = curation.staging_path(campaign, "r4-edric")
-    assert path == campaign / ".repog-runtime" / "curation" / "r4-edric.json"
+    path = curation.staging_path(campaign, "r4-ervin")
+    assert path == campaign / ".repog-runtime" / "curation" / "r4-ervin.json"
     assert curation.is_staging_path(campaign, path)
     assert curation.is_staging_path(campaign, str(path))
     folder = curation.curation_dir(campaign)
-    assert not curation.is_staging_path(campaign, folder / "applied" / "r4-edric.json")
-    assert not curation.is_staging_path(campaign, folder / "r4-edric.md")
+    assert not curation.is_staging_path(campaign, folder / "applied" / "r4-ervin.json")
+    assert not curation.is_staging_path(campaign, folder / "r4-ervin.md")
     assert not curation.is_staging_path(campaign, folder / "bad id.json")
     assert not curation.is_staging_path(campaign, campaign / "characters" / "witness.md")
     assert not curation.is_staging_path(campaign, campaign / ".repog-runtime" / "lint_last.json")
@@ -544,10 +544,10 @@ DIRECTIVES = (
     "# Directives\n\nPlayer and OOC rules that constrain play.\n\n"
     "| Id | Scope | Directive | Source | Status |\n| --- | --- | --- | --- | --- |\n"
     "<!-- | D-000 | global | Example only. | template | active | -->\n"
-    "| D-001 | global | Edric never speaks of the war. | OOC r12 | active |\n"
+    "| D-001 | global | Ervin never speaks of the war. | OOC r12 | active |\n"
     "<!--\n| D-900 | global | Multi-line example. | template | active |\n-->\n"
-    "| D-002 | entity:Edric | Old rule. | OOC r3 | retired |\n"
-    "| D-003 | entity:Edric | Edric calls Mira \"girl\". | OOC r14 | Active |\n"
+    "| D-002 | entity:Ervin | Old rule. | OOC r3 | retired |\n"
+    "| D-003 | entity:Ervin | Ervin calls Mira \"girl\". | OOC r14 | Active |\n"
 )
 
 
@@ -570,8 +570,8 @@ def test_build_packet(campaign: Path) -> None:
     assert packet["campaign"] == str(campaign.resolve())
     assert packet["language"] == "auto"
     assert packet["directives"] == [
-        {"id": "D-001", "scope": "global", "directive": "Edric never speaks of the war."},
-        {"id": "D-003", "scope": "entity:Edric", "directive": "Edric calls Mira \"girl\"."},
+        {"id": "D-001", "scope": "global", "directive": "Ervin never speaks of the war."},
+        {"id": "D-003", "scope": "entity:Ervin", "directive": "Ervin calls Mira \"girl\"."},
     ]
     # The packet only reads: no runtime folder, no staging file.
     assert not (campaign / ".repog-runtime").exists()
@@ -632,14 +632,14 @@ def _fold_ops() -> list[dict[str, Any]]:
 
 
 def test_staged_fold_applies_when_fresh_and_is_refused_when_stale(campaign: Path) -> None:
-    note = _write(campaign / "characters" / "edric.md", STACKED_NOTE)
-    packet = curation.build_packet(campaign, [("characters/edric.md", "stacked_sections")])
+    note = _write(campaign / "characters" / "ervin.md", STACKED_NOTE)
+    packet = curation.build_packet(campaign, [("characters/ervin.md", "stacked_sections")])
     payload = {
         "curation_id": packet["curation_id"],
         "base_revision": packet["base_revision"],
         "reason": "fold stacked current-state layers",
-        "base_hashes": {"characters/edric.md": packet["base_hashes"]["characters/edric.md"]},
-        "mutations": [{"path": "characters/edric.md", "ops": _fold_ops()}],
+        "base_hashes": {"characters/ervin.md": packet["base_hashes"]["characters/ervin.md"]},
+        "mutations": [{"path": "characters/ervin.md", "ops": _fold_ops()}],
     }
     staged = Path(packet["staging_path"])
     staged.parent.mkdir(parents=True, exist_ok=True)
@@ -662,13 +662,13 @@ def test_staged_fold_applies_when_fresh_and_is_refused_when_stale(campaign: Path
     )
     assert owner_ops.stacked_headings(result, minimum=2) == []
     headings = re.findall(r"(?m)^#+ .+$", result)
-    assert headings == ["# Edric", "## Core", "## Agency Card", "## Now", "## History"]
+    assert headings == ["# Ervin", "## Core", "## Agency Card", "## Now", "## History"]
     assert "Only Ilse knows he limps." in result
 
     # A durable commit lands on the note before the writer gets to the proposal.
-    note.write_bytes(note.read_bytes() + b"\nEdric left town at dawn.\n")
+    note.write_bytes(note.read_bytes() + b"\nErvin left town at dawn.\n")
     fresh, stale = curation.split_by_freshness(campaign, curation.read_staged(staged))
-    assert fresh == [] and stale == ["characters/edric.md"]
+    assert fresh == [] and stale == ["characters/ervin.md"]
     rejected = curation.move_processed(staged, "rejected")
     assert rejected.parent.name == "rejected" and curation.list_staged(campaign) == []
 

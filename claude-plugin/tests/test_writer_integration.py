@@ -467,19 +467,19 @@ def test_distill_findings_name_the_file_to_curate(campaign: Path, monkeypatch: p
 
 def test_name_check_compares_ledger_cast_and_relationship_names(campaign: Path) -> None:
     (campaign / "creation_ledger.md").write_bytes(
-        b"# Creation Ledger\n\n## Active Creations\n\n- Corlan | npc | T1 | the ford | A rider. | - | - | - | active\n"
+        b"# Creation Ledger\n\n## Active Creations\n\n- Torlan | npc | T1 | the ford | A rider. | - | - | - | active\n"
     )
     payload = {
-        "operation_id": "new-corran",
+        "operation_id": "new-torran",
         "expected_continuity_revision": 0,
         "boundary": "ordinary",
         "cause": "A ferryman appears.",
         "resume_impact": "Keep the ferryman.",
-        "changes": [{"id": "c", "kind": "creation", "established_delta": "Corran arrives.", "owners": ["characters/corran.md"]}],
-        "mutations": [{"path": "characters/corran.md", "create_text": "# Corran\n\n- Tier: T1\n"}],
+        "changes": [{"id": "c", "kind": "creation", "established_delta": "Torran arrives.", "owners": ["characters/torran.md"]}],
+        "mutations": [{"path": "characters/torran.md", "create_text": "# Torran\n\n- Tier: T1\n"}],
     }
     warnings = rpg_state.commit_durable(campaign, payload)["warnings"]
-    assert any(item["rule"] == "name_near_duplicate" and "Corlan" in item["message"] for item in warnings)
+    assert any(item["rule"] == "name_near_duplicate" and "Torlan" in item["message"] for item in warnings)
 
 
 def test_name_check_uses_the_play_language(campaign: Path) -> None:

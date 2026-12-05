@@ -188,8 +188,8 @@ table row, or `set_cells` on the named columns of a row, which also stamps a
 entity note. `resume_impact` is optional, and one roll may back several changes
 of a commit.
 `{{revision}}` and `{{next_id:PREFIX}}` placeholders resolve in new text. Key
-paths accept Unicode identifiers (`player.stats.Algı`) and quoted segments
-(`player.stats."Sokak Zekâsı"`), and a key keeps the form the file wrote it
+paths accept Unicode identifiers (`player.stats.Sabır`) and quoted segments
+(`player.stats."Kılıç Ustalığı"`), and a key keeps the form the file wrote it
 in. The writer stamps a mutated owner's `As of revision:` line, copies a
 checkpoint into `scene_frame`, and returns advisory `warnings` for owners near
 the size cap, stacked dated sections in entity notes, and a long session log.
@@ -641,7 +641,7 @@ with auto receipts counted as out of reach); its message gives the numbers.
 
 ```bash
 python tools/curation.py packet campaign
-python tools/curation.py packet campaign --target characters/edric.md=stacked_sections --target active_cast.md=cast_dead_listed
+python tools/curation.py packet campaign --target characters/ervin.md=stacked_sections --target active_cast.md=cast_dead_listed
 python tools/curation.py validate campaign
 ```
 
@@ -694,7 +694,7 @@ python tools/presentation_lint.py report campaign --last 20
 python tools/scene_capsule.py show campaign --full
 python tools/lang_pack.py codes
 python tools/lang_pack.py detect --candidates tr en < reply.txt
-python tools/name_check.py Corlan --existing Corran Mira --language en
+python tools/name_check.py Torlan --existing Torran Mira --language en
 ```
 
 `campaign/.repog-runtime/` holds working files that are never campaign truth;

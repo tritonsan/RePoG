@@ -58,7 +58,7 @@ Turkish dotted and dotless i stay distinct), against character, place, and
 faction note titles, file stems, and `- Aliases:` Core lines, plus each
 title's given names: a word of a multi-word title that no other note or the
 player character uses and that the notes never write in lower case (so
-"Tamsin" finds "Tamsin Elmore", while "Lord" or "Old" find nobody). A given
+"Talwyn" finds "Talwyn Elmore", while "Lord" or "Old" find nobody). A given
 name that is a stopword or common word of the play language is not matched in
 free text. Names shorter than three letters are never matched in free text.
 
@@ -930,9 +930,9 @@ class _Matcher:
         """The note a scene entry or location names, or None.
 
         An exact title, stem, alias, or given name first; then the entry's head
-        before a qualifier ("Witness (wounded)", "Edric, at the gate"); then,
+        before a qualifier ("Witness (wounded)", "Ervin, at the gate"); then,
         for an id without spaces ("npc_witness"), the first name inside it. A
-        phrase that only mentions someone ("Edric's guard") names nobody.
+        phrase that only mentions someone ("Ervin's guard") names nobody.
         """
 
         kinds = tuple(kinds)
