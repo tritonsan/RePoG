@@ -288,10 +288,10 @@ def test_template_kinds_match_the_writer() -> None:
 
 
 def test_unicode_key_example_applies_to_the_state_file() -> None:
-    op = _inline_json(PERSISTENCE, '{"op": "set", "values": {"player.stats.Algı"')
-    state = "player:\n  stats:\n    Algı: 2\n    Sokak Zekâsı: 1\n    Will: 3\n"
+    op = _inline_json(PERSISTENCE, '{"op": "set", "values": {"player.stats.Sabır"')
+    state = "player:\n  stats:\n    Sabır: 2\n    Kılıç Ustalığı: 1\n    Will: 3\n"
     updated = _apply(state, "current_state.yaml", [op])
-    assert "    Algı: 4\n" in updated and "    Sokak Zekâsı: 3\n" in updated
+    assert "    Sabır: 4\n" in updated and "    Kılıç Ustalığı: 3\n" in updated
     assert "    Will: 3\n" in updated
 
 

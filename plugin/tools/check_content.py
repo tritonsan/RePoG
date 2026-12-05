@@ -198,7 +198,7 @@ _WORD_RE = re.compile(r"[^\W_]+")
 
 # `acknowledge <rule_id>`, then optionally `for <path or name>`, then optionally
 # a reason after a separator: "acknowledge now_overflow.", "acknowledge
-# now_overflow (the Player accepted it)", "acknowledge now_overflow for Branak -
+# now_overflow (the Player accepted it)", "acknowledge now_overflow for Brovak -
 # long notes are fine". Any other text after the rule id acknowledges nothing.
 ACKNOWLEDGE_RE = re.compile(r"^acknowledge\s+([A-Za-z0-9_]+)\b(.*)$", re.IGNORECASE | re.DOTALL)
 ACKNOWLEDGE_REASON_RE = re.compile(r"\s*[—–]\s*|\s+-\s+|[,;:(]|\.(?=\s|$)")

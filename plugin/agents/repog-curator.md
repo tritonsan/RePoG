@@ -21,8 +21,8 @@ The file is one JSON object with exactly these keys:
 
 ```json
 {"curation_id": "<packet>", "base_revision": 0, "reason": "<one line>",
- "base_hashes": {"characters/edric.md": "<packet hash>"},
- "mutations": [{"path": "characters/edric.md", "ops": [{"op": "remove_section", "heading": "Current State (day 22)"}]}]}
+ "base_hashes": {"characters/ervin.md": "<packet hash>"},
+ "mutations": [{"path": "characters/ervin.md", "ops": [{"op": "remove_section", "heading": "Current State (day 22)"}]}]}
 ```
 
 - `base_revision` is the packet's; `reason` is one line, at most 300 characters. Mutate only targets, one mutation per path, copying its `base_hashes` entry unchanged; never compute a hash.

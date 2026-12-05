@@ -190,8 +190,8 @@ SENTENCE_MIN_HITS = 2
 DESCRIPTION_MIN_WORDS = 3
 DESCRIPTION_MIN_HITS = 1
 # Whole lines are read too: status lines and list items break into short
-# sentences ("Status: day 814, night.") or bury their function words among
-# names ("Marcus, Tessa, Dunstan and nine men"). A line of LINE_MIN_WORDS words
+# sentences ("Status: day 431, night.") or bury their function words among
+# names ("Mathis, Tessa, Dorwick and nine men"). A line of LINE_MIN_WORDS words
 # with no sign of the play language is in another language when LINE_MIN_HITS
 # distinct function words of it appear...
 LINE_MIN_WORDS = 5
@@ -312,10 +312,10 @@ _HABIT_QUOTE_RE = re.compile(r'"([^"\n]+)"|“([^”\n]+)”|„([^“”\n]+)[�
 # dash, after indentation, a list marker or emphasis, is speech.
 _DASHES = "—–"
 _DASH_LINE_RE = re.compile(r"^\s*(?:(?:[-*+]|\d{1,9}[.)])\s+)?[*_]{0,3}\s*(?P<dash>[—–]+)")
-# A short letter run after an apostrophe is a clitic or case ending (Halvar'ın,
+# A short letter run after an apostrophe is a clitic or case ending (Valdar'ın,
 # it's, l'un), not a word of its own; dropped before language detection so
 # "ın"/"in"/"a" do not read as another language's function words, and before
-# word matching so "Halvar'a" and "Halvar" are the same word.
+# word matching so "Valdar'a" and "Valdar" are the same word.
 _CLITIC_RE = re.compile(r"(?<=[^\W\d_])['’][^\W\d_]{1,3}(?![^\W_])")
 # A name word with any ending after its apostrophe ("Kanadı'nın", "Ilse'ninki").
 _NAME_SUFFIX_RE = re.compile(r"(?<![^\W_])([^\W\d_][^\W_]*)['’][^\W\d_]+")
@@ -731,7 +731,7 @@ def _word_spans(text: str, limit: int | None = None) -> list[tuple[int, int]]:
 
 
 def _without_clitics(text: str) -> str:
-    """`text` with apostrophe case endings blanked in place ("Halvar'a" -> "Halvar  ")."""
+    """`text` with apostrophe case endings blanked in place ("Valdar'a" -> "Valdar  ")."""
 
     return _blank_matches(_CLITIC_RE, text)
 
@@ -1473,9 +1473,9 @@ def _prompt_keys(prompt: str, pack: dict[str, Any], ignored: frozenset[str]) -> 
     """Stem keys of the prompt's content words, names left out.
 
     A name is a campaign name, the player character's, a word capitalized
-    inside a sentence ("I ask Marta") or a capitalized word with an
-    apostrophe ending ("Halvar'a"): the NPC an echo verb names as its subject
-    ("Marta repeats") echoes nothing.
+    inside a sentence ("I ask Mirla") or a capitalized word with an
+    apostrophe ending ("Valdar'a"): the NPC an echo verb names as its subject
+    ("Mirla repeats") echoes nothing.
     """
 
     text = prompt[:RESTATE_PROMPT_CHARS]
