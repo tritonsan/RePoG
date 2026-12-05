@@ -28,9 +28,9 @@ def _rules(findings: list[dict]) -> list[str]:
         ("", "", 0),
         ("", "abc", 3),
         ("kitten", "sitting", 3),
-        ("corran", "corlan", 1),
-        ("halvar", "harlan", 3),
-        ("hilda", "hilde", 1),
+        ("torran", "torlan", 1),
+        ("valdar", "varlan", 3),
+        ("freda", "frede", 1),
         ("annabelle", "anabella", 2),
         ("ışık", "isik", 3),
     ],
@@ -43,14 +43,14 @@ def test_levenshtein(left: str, right: str, distance: int) -> None:
 @pytest.mark.parametrize(
     ("name", "other"),
     [
-        ("Corran", "Corlan"),
-        ("Halvar", "Harlan"),
-        ("Hilda", "Hilde"),
-        ("HILDA", "hilde"),
+        ("Torran", "Torlan"),
+        ("Valdar", "Varlan"),
+        ("Freda", "Frede"),
+        ("FREDA", "frede"),
         ("Annabelle", "Anabella"),
         ("Rosalind", "Rosamund"),
-        ("Sir Corran", "Sir Corlan"),
-        ("Harlan Voss", "Halvar Ironhand"),
+        ("Sir Torran", "Sir Torlan"),
+        ("Varlan Voss", "Valdar Ironhand"),
     ],
 )
 def test_near_duplicates_are_warned(name: str, other: str) -> None:
@@ -70,9 +70,9 @@ def test_near_duplicates_are_warned(name: str, other: str) -> None:
     ("name", "other"),
     [
         ("Mira", "Nora"),  # two letters apart at four letters
-        ("Edric", "Garrick"),
+        ("Ervin", "Gaspard"),
         ("Selim", "Siyem"),  # different openings
-        ("Edric Vale", "Mara Vale"),  # a shared surname is kin, not a collision
+        ("Ervin Vale", "Mara Vale"),  # a shared surname is kin, not a collision
     ],
 )
 def test_distinct_names_pass(name: str, other: str) -> None:
@@ -80,7 +80,7 @@ def test_distinct_names_pass(name: str, other: str) -> None:
 
 
 def test_identical_name_is_reported_once() -> None:
-    findings = check_name("Edric", ["Edric", "EDRIC", "Mara"], EN)
+    findings = check_name("Ervin", ["Ervin", "ERVIN", "Mara"], EN)
     assert _rules(findings) == ["name_near_duplicate"]
     assert "same name" in findings[0]["message"]
 
@@ -123,11 +123,11 @@ def test_warnings_come_before_info() -> None:
 
 
 def test_degenerate_input_is_harmless() -> None:
-    assert check_name("", ["Corlan"], EN) == []
-    assert check_name("  -- ", ["Corlan"], EN) == []
-    assert check_name("Corran", ["", None, 7, "Corlan"], EN)[0]["match"] == "Corlan"  # type: ignore[list-item]
-    assert check_name("Corran", ["Corlan"], load_pack("xx"))[0]["rule"] == "name_near_duplicate"
-    assert check_name("Corran", ["Corlan"], None)[0]["rule"] == "name_near_duplicate"
+    assert check_name("", ["Torlan"], EN) == []
+    assert check_name("  -- ", ["Torlan"], EN) == []
+    assert check_name("Torran", ["", None, 7, "Torlan"], EN)[0]["match"] == "Torlan"  # type: ignore[list-item]
+    assert check_name("Torran", ["Torlan"], load_pack("xx"))[0]["rule"] == "name_near_duplicate"
+    assert check_name("Torran", ["Torlan"], None)[0]["rule"] == "name_near_duplicate"
 
 
 def test_cli() -> None:

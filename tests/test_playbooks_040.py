@@ -940,14 +940,14 @@ def test_directives_check_rows_are_documented_and_read(tmp_path: Path) -> None:
     assert "begins with `acknowledge <rule_id>`, optionally followed by `for <path or name>`" in flat
     assert "`(acknowledged by D-NNN)`" in flat
     assert "Only warnings can be acknowledged, never errors" in flat
-    row = "| {{next_id:D}} | check | acknowledge power_band_mismatch for characters/branak.md | OOC request, revision 9 | active |"
+    row = "| {{next_id:D}} | check | acknowledge power_band_mismatch for characters/brovak.md | OOC request, revision 9 | active |"
     updated = _apply(text, "directives.md", [{"op": "append", "heading": "Standing Directives", "text": row}])
     curation = pytest.importorskip("curation")
     campaign = tmp_path / "campaign"
     campaign.mkdir()
     (campaign / "directives.md").write_text(updated, encoding="utf-8", newline="")
     assert curation.active_directives(campaign) == [
-        {"id": "D-001", "scope": "check", "directive": "acknowledge power_band_mismatch for characters/branak.md"}
+        {"id": "D-001", "scope": "check", "directive": "acknowledge power_band_mismatch for characters/brovak.md"}
     ]
 
 

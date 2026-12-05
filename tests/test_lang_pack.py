@@ -477,7 +477,7 @@ def test_mixed_reply_leans_to_the_majority_language() -> None:
     ("code", "key", "text", "expected"),
     [
         ("tr", "day_patterns", "Bugün 92. gün, sabah erken kalktın.", ["92. gün"]),
-        ("tr", "day_patterns", "Doksan ikinci gün de yağmurla başladı.", ["doksan ikinci gün"]),
+        ("tr", "day_patterns", "Yetmiş ikinci gün de yağmurla başladı.", ["yetmiş ikinci gün"]),
         ("tr", "day_patterns", "Yüz on ikinci günün sabahıydı.", ["yüz on ikinci günün"]),
         ("tr", "day_patterns", "92'nci gün geldi, 3'üncü günü hatırladın.", ["92'nci gün", "3'üncü günü"]),
         ("tr", "day_patterns", "Kırkıncı günün akşamı kapı çalındı.", ["kırkıncı günün"]),
