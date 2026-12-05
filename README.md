@@ -1,14 +1,20 @@
-# RePoG Claude Code Plugin (development project)
+# RePoG for Google Antigravity (development project)
 
-`plugin/` is the plugin exactly as Claude Code loads it. Everything else here is
-for development and is never shipped.
+`plugin/` is the plugin exactly as Antigravity loads it. Everything else here is
+for development and is never shipped. Player instructions are in
+`plugin/README.md`.
 
-- `tests/` — pytest suite for the plugin helpers (`python -m pytest tests`).
-- `dev/install.py` — sync `plugin/` into the desktop app's installed copy, with a backup.
-- `dev/package.py` — build `dist/repog-plugin-<version>.zip` for upload.
-- `docs/design/` — design notes per release.
-- The marketplace entry lives at the repository root (`tritonsan/RePoG`), pointing
-  at `./claude-plugin/plugin`; for local CLI testing use `claude --plugin-dir plugin`.
+- Install from this folder: `agy plugin install plugin`.
+- Check the package the way the Marketplace does:
+  `agy plugin validate plugin --strict`.
+- `tests/`: the pytest suite for the helpers, the hook adapter, and the
+  package (`python -B -m pytest tests`). It runs the strict validation too
+  when `agy` is installed.
+- `docs/design/`: design notes per release, shared with the Claude Code
+  edition.
 
-The plugin started as a fork of the canonical RePoG build (0.2.0). It is now
-developed here directly; the canonical repo's `build_plugin.py` is not used.
+This edition shares its engine with the RePoG Claude Code plugin and is
+developed as a branch of that plugin's project: engine fixes arrive by merging
+it. What differs here is the Antigravity package (`plugin.json`, `hooks.json`,
+`tools/antigravity_hook.py`, `tools/launcher.py`), the play skill, and the
+content defaults.

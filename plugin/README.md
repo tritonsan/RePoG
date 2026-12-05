@@ -15,11 +15,14 @@ world remembers what happened across conversations. RePoG is for adults aged
 
 ## Install
 
-From a local copy of this folder:
+Clone or download https://github.com/tritonsan/RePoG, then install this
+folder, `antigravity-plugin/plugin`:
 
 ```text
-agy plugin install <path-to-this-folder>
+agy plugin install <path-to-RePoG>/antigravity-plugin/plugin
 ```
+
+Antigravity copies the folder, so install again after updating your copy.
 
 ## Play
 
