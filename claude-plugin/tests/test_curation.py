@@ -441,6 +441,27 @@ def test_staging_path_rejects_a_bad_id(campaign: Path) -> None:
     assert caught.value.category == "input_invalid"
 
 
+def test_the_run_record_is_reserved_in_every_spelling(campaign: Path) -> None:
+    # A case-insensitive volume opens last_result.json under each of these
+    # names, and on macOS resolve() keeps the name as written.
+    folder = curation.curation_dir(campaign)
+    for name in ("Last_Result", "LAST_RESULT"):
+        assert not curation.is_staging_path(campaign, folder / f"{name}.json")
+        with pytest.raises(curation.CurationError) as caught:
+            curation.staging_path(campaign, name)
+        assert caught.value.category == "input_invalid" and "reserved" in str(caught.value)
+    # A record spelled another way is no proposal, and the guard still refuses it.
+    _write(folder / "Last_Result.json", "{}")
+    assert curation.list_staged(campaign) == []
+    assert not curation.is_staging_path(campaign, folder / "Last_Result.json")
+    # Nor does an issued packet under that name count.
+    _write(
+        campaign / ".repog-runtime" / "curation_issued.json",
+        json.dumps({"packets": [{"curation_id": "Last_Result", "issued_ns": time.time_ns(), "base_hashes": {}}]}),
+    )
+    assert curation.issued_packets(campaign) == []
+
+
 @pytest.mark.parametrize("outcome", ["applied", "rejected"])
 def test_move_processed(campaign: Path, outcome: str) -> None:
     staged = _stage(campaign, _payload(campaign))
@@ -877,6 +898,16 @@ def test_case_variant_must_use_the_files_own_spelling(campaign: Path) -> None:
     assert any("own spelling" in error for error in curation.validate_staged(campaign, payload))
 
 
+def test_listed_spelling_names_each_part_as_its_folder_lists_it(campaign: Path) -> None:
+    # resolve() keeps the written case on macOS; the folder listing does not.
+    if not (campaign / "Characters" / "Witness.md").exists():
+        pytest.skip("case-sensitive file system: the variant names a different, missing file")
+    root = campaign.resolve()
+    assert curation._listed_spelling(root, Path("Characters/Witness.md")) == Path("characters/witness.md")
+    # A file that does not exist yet keeps the spelling it was given.
+    assert curation._listed_spelling(root, Path("Characters/Newcomer.md")) == Path("characters/Newcomer.md")
+
+
 def test_non_ascii_note_names_are_allowed(campaign: Path) -> None:
     _write(campaign / "characters" / "İlse.md", "# İlse\n\n## Now\n\nŞehirde.\n")
     _write(campaign / "characters" / "ılgaz.md", "# Ilgaz\n")
@@ -1109,7 +1140,14 @@ def _stage_raw(campaign: Path, name: str, raw: bytes, *, age: float = 120) -> Pa
 
 def test_read_staged_types_a_file_nested_past_the_recursion_limit(campaign: Path) -> None:
     # json.loads raises RecursionError, not JSONDecodeError, for such a file.
-    path = _stage_raw(campaign, "r0-witness", b'{"curation_id": "r0-witness", "mutations": ' + _deep_json(5000) + b"}")
+    deep = b'{"curation_id": "r0-witness", "mutations": ' + _deep_json(5000) + b"}"
+    try:
+        json.loads(deep)
+    except RecursionError:
+        pass
+    else:
+        pytest.skip("this Python reads the file; the payload depth check refuses it instead")
+    path = _stage_raw(campaign, "r0-witness", deep)
     with pytest.raises(curation.CurationError) as caught:
         curation.read_staged(path)
     assert caught.value.category == "input_invalid" and "nests too deeply" in str(caught.value)
@@ -1204,7 +1242,10 @@ def test_cli_validate_reports_an_unreadable_file_instead_of_crashing(
     _stage_raw(campaign, "r0-deep", b'{"curation_id": "r0-deep", "mutations": ' + _deep_json(5000) + b"}")
     assert curation.main(["validate", str(campaign)]) == 1
     report = json.loads(capsys.readouterr().out)["files"][0]
-    assert report["ready"] is False and report["errors"] == ["staged file nests too deeply to read"]
+    assert report["ready"] is False and len(report["errors"]) == 1
+    # Older Pythons stop in the JSON reader; newer ones parse it and the
+    # depth check refuses it. Either way the file is reported, not a crash.
+    assert report["errors"][0] == "staged file nests too deeply to read" or "nests deeper than" in report["errors"][0]
 
 
 def test_read_staged_stops_at_the_size_cap(campaign: Path, monkeypatch: pytest.MonkeyPatch) -> None:
