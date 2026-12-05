@@ -72,7 +72,7 @@ def test_play_skill_states_the_040_rules(rule: str) -> None:
 
 def test_plugin_manifest_is_064() -> None:
     manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == "0.6.4"
+    assert manifest["version"] == "0.7.0"
 
 
 def _balanced_profile(campaign: Path, cold_policy: str) -> None:

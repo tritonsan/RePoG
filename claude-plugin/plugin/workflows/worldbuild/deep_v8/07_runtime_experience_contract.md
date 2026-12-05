@@ -16,25 +16,16 @@ runtime and presentation behavior, not new world truth.
    Player's language, including habits rejected in the sample comparison.
 4. `07_optional_layers` — Dashboard, image generation, and World Voices receive
    independent explicit on/off decisions and cost/capability disclosure.
-5. `07_agent_seats` — **required only for schema-v10+**: explicitly choose `off`
-   or `on_demand`, record a locked Player decision with value
-   `{"mode": "off"}` or `{"mode": "on_demand"}` and its `play_profile` owner;
-   when enabled,
-   use WebMCP, bounded-full autonomy, one active seat, T3 eligibility, and
-   explicit per-character activation.
-6. `07_turn_protocol_and_performance` — Fast, Balanced, Maximum Continuity, or
+5. `07_turn_protocol_and_performance` — Fast, Balanced, Maximum Continuity, or
    Custom; validation/distill policies, semantic parallelism, worker cap, and
    estimate acknowledgement.
 
 Ask one decision per message. Interiority and hard boundaries inherit Stage 1;
 mechanics inherit Stage 5; advancement cadence still belongs to Stage 8. Do not
-ask accepted choices again. Schema-v8/v9 ledgers retain their earlier required
-decision set; never silently require or synthesize the new Agent Seats row.
-Optional features remain off without explicit consent; do not interview their
-subordinate settings while disabled.
+ask accepted choices again. Optional features remain off without explicit
+consent; do not interview their subordinate settings while disabled.
 
-Record each with the fields in `decisions.md`; only `07_agent_seats` has a
-required value shape.
+Record each with the fields in `decisions.md`.
 
 Keep the narration sample's source and why it fit in `storytelling.md` / Accepted
 Voice Evidence. If another scene function exposes a mismatch, calibrate inside
@@ -51,5 +42,5 @@ GM behavior lines, and acknowledged performance costs.
 ## Do Not
 
 - bundle narration voice with optional feature consent;
-- enable mechanics, visuals, Dashboard, World Voices, or Agent Seats by implication;
+- enable mechanics, visuals, Dashboard, or World Voices by implication;
 - add world entities, opening facts, or first-act events here.
