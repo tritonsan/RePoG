@@ -435,7 +435,6 @@ second game engine.
 - `.claude/`: Claude Code settings, the RePoG output style, read-only
   supporting-agent lanes, and desktop preview entries.
 - `START_HERE.md`: the primary offline installation and first-run card.
-- `OPEN_CAMPAIGN.md`: a compact quick-launch card that points to `START_HERE.md`.
 - `workflows/`: worldbuilding, RPG GM, Companion conversation, distill, and
   audit procedures.
 - `briefs/`: Session 0 interview guidance and composable genre lenses.

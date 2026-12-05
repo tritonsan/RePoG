@@ -27,7 +27,6 @@ sys.dont_write_bytecode = True
 REQUIRED_FILES = (
     "AGENTS.md",
     "CLAUDE.md",
-    "OPEN_CAMPAIGN.md",
     "README.md",
     "START_HERE.md",
     "LICENSE",
@@ -264,13 +263,11 @@ DISTRIBUTION_ROOT_FILES = {
     "DISTRIBUTION.md",
     "DISTRIBUTION_MANIFEST.json",
     "LICENSE",
-    "OPEN_CAMPAIGN.md",
     "README.md",
     "START_HERE.md",
     "THIRD_PARTY_NOTICES.md",
 }
 DISTRIBUTION_PRODUCT_TREES = {
-    "assets",
     "briefs",
     "contracts",
     "docs",
