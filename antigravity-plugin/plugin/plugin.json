@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "repog",
+  "displayName": "RePoG",
+  "version": "0.6.4",
+  "description": "A persistent solo RPG Game Master and AI companion for adults. Each campaign lives in its own local folder, and small Python helpers keep its state consistent.",
+  "logo": "assets/logo.png",
+  "author": {
+    "name": "tritonsan",
+    "url": "https://github.com/tritonsan"
+  },
+  "homepage": "https://github.com/tritonsan/RePoG/tree/main/antigravity-plugin/plugin",
+  "repository": "https://github.com/tritonsan/RePoG",
+  "license": "Apache-2.0",
+  "keywords": [
+    "rpg",
+    "game-master",
+    "roleplay",
+    "interactive-fiction",
+    "companion",
+    "storytelling"
+  ],
+  "suggestedPrompts": [
+    "Start a new RePoG campaign in this folder",
+    "Continue my RePoG campaign",
+    "Set up an AI companion with RePoG"
+  ]
+}

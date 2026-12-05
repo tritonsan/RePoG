@@ -45,8 +45,24 @@ claude plugin install repog@repog
 ```
 
 Then open an empty folder and ask Claude to start a new RePoG campaign. See
-`claude-plugin/README.md` for details. The rest of this README describes the
-workspace version, which works with other agent tools too.
+`claude-plugin/README.md` for details.
+
+## Antigravity Plugin
+
+The `antigravity-plugin/` folder holds RePoG as a plugin for Google
+Antigravity (version 0.6.4). It shares its engine and records with the Claude
+Code plugin and adds a scene note to the first model call for each message.
+It leaves out the reply check, images, and the supporting agents. Install it
+from a copy of this repository:
+
+```
+agy plugin install <path-to-RePoG>/antigravity-plugin/plugin
+```
+
+Then open an empty folder as the workspace and ask to start a new RePoG
+campaign. See `antigravity-plugin/plugin/README.md` for details, including the
+content settings and what the plugin runs and writes. The rest of this README
+describes the workspace version, which works with other agent tools too.
 
 ## What RePoG Includes
 

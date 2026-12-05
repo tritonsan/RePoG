@@ -14,6 +14,7 @@ body:
       options:
         - Workspace (downloaded ZIP or a clone of this repository)
         - Claude Code plugin
+        - Antigravity plugin
     validations:
       required: true
   - type: input
@@ -29,6 +30,7 @@ body:
       label: Host tool
       options:
         - Claude Code
+        - Google Antigravity
         - Codex
         - Another agentic coding tool
     validations:

@@ -1,0 +1,18 @@
+{
+  "repog": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python -X utf8 -B tools/antigravity_hook.py session-start",
+        "timeout": 15
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python -X utf8 -B tools/antigravity_hook.py pre-invocation",
+        "timeout": 20
+      }
+    ]
+  }
+}

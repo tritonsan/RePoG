@@ -18,7 +18,7 @@ contributions fall into one of these, from the easiest:
    See [contributing/world-packages.md](contributing/world-packages.md).
 4. **Pick an issue labelled `good first issue`**: each one names the files to
    touch and what done looks like.
-5. **Engine work**: helpers, checks, the Claude Code plugin. Open an issue
+5. **Engine work**: helpers, checks, the Claude Code and Antigravity plugins. Open an issue
    first so we can agree on the shape before you write code.
 
 ## Repository Layout
@@ -32,6 +32,8 @@ contributions fall into one of these, from the easiest:
 | `claude-plugin/plugin/` | The Claude Code plugin edition: skills, hooks, agents, helpers, its own copy of the language packs |
 | `claude-plugin/tests/` | Tests for the plugin |
 | `claude-plugin/docs/design/` | Design notes for each plugin release |
+| `antigravity-plugin/plugin/` | The Google Antigravity plugin edition: skills, hooks, helpers, its own copy of the language packs |
+| `antigravity-plugin/tests/` | Tests for the Antigravity plugin |
 | `contributing/` | The guides for language packs and world packages |
 
 The player ZIP that CI builds carries only the product folders, so tests,
@@ -46,11 +48,13 @@ standard library; the development checks need two packages:
 python -m pip install -r requirements-dev.txt
 python -B -m pytest                       # workspace edition
 python -B tools/verify_workspace.py       # the blank workspace is still valid
-cd claude-plugin && python -B -m pytest tests   # plugin edition
+(cd claude-plugin && python -B -m pytest tests)        # Claude Code plugin
+(cd antigravity-plugin && python -B -m pytest tests)   # Antigravity plugin
 ```
 
-All three must pass before a pull request is merged; CI runs the first two on
-Linux, Windows, and macOS.
+All four must pass before a pull request is merged; CI runs the first two on
+Linux, Windows, and macOS. The Antigravity suite also runs
+`agy plugin validate --strict` when the Antigravity CLI is installed.
 
 ## Ground Rules
 
@@ -59,8 +63,8 @@ Linux, Windows, and macOS.
   what a character would do. Semantic work belongs to the model, guided by the
   workflows.
 - **Standard library only** for anything a player runs (`tools/`,
-  `claude-plugin/plugin/tools/`). Development-only code may use the packages
-  in `requirements-dev.txt`.
+  `claude-plugin/plugin/tools/`, `antigravity-plugin/plugin/tools/`).
+  Development-only code may use the packages in `requirements-dev.txt`.
 - **Synthetic content only** in tests, docs, and examples. Never paste text
   from a real campaign: campaigns are private, and a player's notes are theirs.
 - **Content rules are fixed.** RePoG is for adults. No one under 18 appears in
@@ -68,11 +72,11 @@ Linux, Windows, and macOS.
   graphic violence against children appears on the page. Changes that weaken
   either rule are closed.
 - **Keep files byte-exact.** Some files are LF and some CRLF;
-  `.gitattributes` pins the ones tests read, and `claude-plugin/` keeps every
-  byte as committed. Do not reformat or re-encode files you did not mean to
-  change. The plugin's play skill must
-  stay under 19,000 bytes, and every plugin file under 256 KiB; tests check
-  both.
+  `.gitattributes` pins the ones tests read, and `claude-plugin/` and
+  `antigravity-plugin/` keep every byte as committed. Do not reformat or
+  re-encode files you did not mean to change. The plugin's play skill must
+  stay under 19,000 bytes (the Antigravity edition's under 21,000), and every
+  plugin file under 256 KiB; tests check both.
 - **Records structure stays English.** File names, headings, field labels,
   keys, and ids are English; a campaign's content is in its own language.
 
