@@ -184,12 +184,7 @@ reports it under `advisories`, and the records are translated when convenient.
      before projections/snapshot, as their snapshot contract requires. This is
      candidate-ready metadata, not permission to narrate before the final check.
 4. **Derived ready projections.** Serially compile approved RPG Atlas/Dashboard
-   or Companion View at that revision and run their checks. When RPG Agent
-   Seats are `on_demand`, validate `agent_roster.json`; every `ready` entry must
-   reference a T3 character with a complete Agent Playability Card and bounded
-   authority. Zero ready entries are allowed only when the final player-safe
-   preparation review explicitly records that no suitable party-capable T3
-   character exists yet.
+   or Companion View at that revision and run their checks.
 5. **Starting snapshot.** Run `tools/snapshot.py campaign --label
    session-zero-start` after candidate profiles/projections. The command returns
    `snapshot_path`; append `snapshot_manifest.json` and express that file as a

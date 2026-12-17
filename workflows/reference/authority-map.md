@@ -27,8 +27,6 @@ campaign/
   play_profile.yaml
   companion_profile.yaml
   companion_state.json
-  agent_seat_state.json
-  agent_roster.json
   user_context.md
   companion_view/
   session_zero.md
@@ -115,24 +113,6 @@ must not silently contradict or replace them. Resolve a conflict in Designer
 Mode rather than guessing.
 
 ### Mode-Specific Runtime Stores
-
-- `agent_seat_state.json` is the optional RPG Agent Seat operation store. It
-  owns one browser-agent participant binding, the currently offered safe
-  perspective, durable session/beat/seat revisions, at most one pending turn
-  intent, its character-visible resolution, bounded prior-turn history, and
-  bounded operation identity. A submitted
-  intent is a proposal, not fictional truth: it never advances
-  `continuity_revision` or writes campaign owners. The GM resolves it together
-  with the human intent, persists any resulting world change through the
-  ordinary RPG transaction, then records only the character-visible outcome
-  here through `tools/agent_seat.py`. This store must never contain GM-only
-  facts or another participant's private projection.
-
-- `agent_roster.json` is the optional RPG Agent Seat eligibility manifest. It
-  owns only character references, candidate/readiness state, bounded authority,
-  and preparation revision. Character notes, relationship memory, and
-  `knowledge_boundaries.md` remain authoritative for fictional and epistemic
-  truth; the roster must never duplicate their fact text.
 
 - `companion_state.json` is the bounded current-state and operation ledger when
   the Companion runtime is active. It owns state, continuity, and public-surface

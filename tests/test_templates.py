@@ -308,7 +308,6 @@ def test_glossary_template_accepts_an_appended_term(newline: str, cells: list[st
 CHARACTER_SECTIONS_BEFORE_0_3 = [
     "At-The-Table Agency Card",
     "Offscreen Trajectory",
-    "Agent Playability Card",
     "Stats (Numeric Grounding Only)",
     "Key Capabilities",
     "Weak Stats / Blind Spots",
@@ -346,9 +345,9 @@ CHARACTER_SECTIONS_BEFORE_0_3 = [
 ]
 # 0.4.0 adds Depth after the Offscreen Trajectory and a short Distinct
 # Appearance block before the fuller Appearance card; every earlier section
-# keeps its place.
+# keeps its place. 0.7.0 removes the Agent Playability Card.
 CHARACTER_SECTIONS = list(CHARACTER_SECTIONS_BEFORE_0_3)
-CHARACTER_SECTIONS.insert(CHARACTER_SECTIONS.index("Agent Playability Card"), "Depth")
+CHARACTER_SECTIONS.insert(CHARACTER_SECTIONS.index("Offscreen Trajectory") + 1, "Depth")
 CHARACTER_SECTIONS.insert(CHARACTER_SECTIONS.index("Appearance"), "Distinct Appearance")
 
 

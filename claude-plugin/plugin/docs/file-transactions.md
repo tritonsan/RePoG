@@ -5,7 +5,7 @@ file ownership, expected revisions, operation identity, and the consistency of
 the agent-authored write batch. They do not decide events, disclosure, memories,
 or narration.
 
-RPG, Companion, Deep Session 0, World Voices, Agent Seat, and snapshots share an
+RPG, Companion, Deep Session 0, World Voices, and snapshots share an
 OS-managed writer lock at `campaign/.repog-transactions/.writer.lock`. Its file
 normally remains on disk. Its presence is not a busy state: the operating
 system releases the actual lock when the process exits. Do not delete this
@@ -68,11 +68,10 @@ journal for normal rollback on the next mutating entry.
 
 ## One-time migration of older sentinel locks
 
-Older releases used `campaign/.session-zero-state.lock` and
-`campaign/.agent_seat_state.json.lock`. New writers refuse these obsolete
-sentinels with `recovery_required`. Confirm that the older helper process has
-stopped, inspect any associated partial state, then remove only the named
-obsolete sentinel and retry the original command. Do not remove a sentinel
+Older releases used `campaign/.session-zero-state.lock`. New writers refuse
+this obsolete sentinel with `recovery_required`. Confirm that the older helper
+process has stopped, inspect any associated partial state, then remove only the
+named obsolete sentinel and retry the original command. Do not remove a sentinel
 while an older helper may still be writing. New OS-managed locks do not need
 this cleanup after a crash.
 

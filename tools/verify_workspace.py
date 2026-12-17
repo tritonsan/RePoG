@@ -27,7 +27,6 @@ sys.dont_write_bytecode = True
 REQUIRED_FILES = (
     "AGENTS.md",
     "CLAUDE.md",
-    "OPEN_CAMPAIGN.md",
     "README.md",
     "START_HERE.md",
     "LICENSE",
@@ -45,8 +44,6 @@ REQUIRED_FILES = (
     "campaign/play_profile.yaml",
     "campaign/companion_profile.yaml",
     "campaign/companion_state.json",
-    "campaign/agent_seat_state.json",
-    "campaign/agent_roster.json",
     "campaign/companion_view/companion_view_state.json",
     "campaign/companion_view/index.html",
     "campaign/companion_view/app.js",
@@ -63,16 +60,12 @@ REQUIRED_FILES = (
     "campaign/visual_state.json",
     "campaign/dashboard/dashboard_state.json",
     "campaign/dashboard/index.html",
-    "campaign/dashboard/agent-table.css",
-    "campaign/dashboard/agent-table.js",
     "tools/check_state.py",
     "tools/narrative_memory.py",
     "tools/build_distribution.py",
     "tools/check_companion.py",
     "tools/check_companion_view.py",
     "tools/companion_state.py",
-    "tools/agent_seat.py",
-    "tools/compile_agent_brief.py",
     "tools/rpg_state.py",
     "tools/owner_ops.py",
     "tools/repog_runtime.py",
@@ -155,10 +148,6 @@ REQUIRED_FILES = (
     "campaign/directives.md",
     "campaign/glossary.md",
     "tools/file_transaction.py",
-    "contracts/agent-seat/v1/agent-session-pack.schema.json",
-    "contracts/agent-seat/v1/agent-turn-brief.schema.json",
-    "contracts/agent-seat/v1/agent-intent-envelope.schema.json",
-    "contracts/agent-seat/v1/agent-resolution-envelope.schema.json",
     "tools/companion_acceptance_suite.json",
     "tools/check_dashboard.py",
     "tools/compile_map_atlas.py",
@@ -217,7 +206,6 @@ REQUIRED_FILES = (
     "workflows/worldbuild/deep_v8/09_first_act_preparation.md",
     "workflows/worldbuild/deep_v8/decisions.md",
     "docs/companion-mode.md",
-    "docs/agent-seat.md",
     "docs/semantic-parallelism.md",
     "workflows/reference/authority-map.md",
     "workflows/reference/continuity-memory.md",
@@ -264,15 +252,12 @@ DISTRIBUTION_ROOT_FILES = {
     "DISTRIBUTION.md",
     "DISTRIBUTION_MANIFEST.json",
     "LICENSE",
-    "OPEN_CAMPAIGN.md",
     "README.md",
     "START_HERE.md",
     "THIRD_PARTY_NOTICES.md",
 }
 DISTRIBUTION_PRODUCT_TREES = {
-    "assets",
     "briefs",
-    "contracts",
     "docs",
     "evaluation",
     "packs",
@@ -294,8 +279,6 @@ DISTRIBUTION_CAMPAIGN_ROOT_FILES = {
     "character_foundation.md",
     "companion_profile.yaml",
     "companion_state.json",
-    "agent_seat_state.json",
-    "agent_roster.json",
     "creation_ledger.md",
     "current_state.yaml",
     "directives.md",
@@ -346,8 +329,6 @@ DISTRIBUTION_CAMPAIGN_EXACT_FILES = {
     "campaign/dashboard/assets/README.md",
     "campaign/dashboard/assets/world_voices/catalog.json",
     "campaign/dashboard/dashboard_state.json",
-    "campaign/dashboard/agent-table.css",
-    "campaign/dashboard/agent-table.js",
     "campaign/dashboard/index.html",
     "campaign/factions/_template.md",
     "campaign/places/_template.md",
@@ -1057,33 +1038,6 @@ def _semantic_parallelism_contract_check(workspace: Path) -> list[dict[str, Any]
     return findings
 
 
-def _agent_seat_contract_check(workspace: Path, campaign: Path) -> list[dict[str, Any]]:
-    schemas = workspace / "contracts" / "agent-seat" / "v1"
-    findings: list[dict[str, Any]] = []
-    for name in ("session-pack", "turn-brief", "intent-envelope", "resolution-envelope"):
-        path = schemas / f"agent-{name}.schema.json"
-        if not path.is_file():
-            continue  # The required-layout check reports missing schemas.
-        try:
-            schema = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(schema, dict) or schema.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
-                raise ValueError("Expected a Draft 2020-12 JSON Schema document.")
-        except (OSError, ValueError) as exc:
-            findings.append(_finding("error", "agent_schema_invalid", str(exc), path, check="agent_seat"))
-    tool = workspace / "tools" / "compile_agent_brief.py"
-    if not tool.is_file():
-        return [_finding("error", "agent_brief_tool_missing", "Agent brief compiler is missing.", tool, check="agent_seat")]
-    try:
-        module = _load_module("repog_compile_agent_brief", tool)
-        result = module.validate_roster(campaign)
-    except Exception as exc:
-        return [_finding("error", "agent_roster_check_failed", str(exc), tool, check="agent_seat")]
-    return findings + [
-        _finding("error", "agent_roster_invalid", message, campaign / "agent_roster.json", check="agent_seat")
-        for message in result.get("errors", [])
-    ]
-
-
 def _dashboard_check(workspace: Path, campaign: Path) -> list[dict[str, Any]]:
     check_path = workspace / "tools" / "check_dashboard.py"
     state_path = campaign / "dashboard" / "dashboard_state.json"
@@ -1096,27 +1050,7 @@ def _dashboard_check(workspace: Path, campaign: Path) -> list[dict[str, Any]]:
         return [_finding("error", "dashboard_check_failed", str(exc), check_path, check="dashboard")]
     if not isinstance(result, dict):
         return [_finding("error", "dashboard_check_invalid", "Dashboard checker returned a non-object result.", check_path, check="dashboard")]
-    findings = _normalise_findings(result.get("findings"), check="dashboard")
-    agent_tool = workspace / "tools" / "agent_seat.py"
-    agent_state = campaign / "agent_seat_state.json"
-    if agent_tool.is_file() and agent_state.is_file():
-        try:
-            agent_module = _load_module("repog_verify_agent_seat", agent_tool)
-            agent_result = agent_module.check_state(agent_state)
-        except Exception as exc:
-            findings.append(_finding("error", "agent_seat_check_failed", str(exc), agent_tool, check="dashboard"))
-        else:
-            if not agent_result.get("ok"):
-                findings.append(
-                    _finding(
-                        "error",
-                        agent_result.get("failure_category", "agent_seat_invalid"),
-                        agent_result.get("failure_reason", "Agent Seat state is invalid."),
-                        agent_state,
-                        check="dashboard",
-                    )
-                )
-    return findings
+    return _normalise_findings(result.get("findings"), check="dashboard")
 
 
 def _companion_contract_check(workspace: Path, campaign: Path) -> list[dict[str, Any]]:
@@ -1744,7 +1678,6 @@ def verify_workspace(
     campaign_findings = _campaign_check(workspace, campaign_path, scope)
     campaign_findings.extend(_semantic_parallelism_contract_check(workspace))
     campaign_findings.extend(_companion_contract_check(workspace, campaign_path))
-    campaign_findings.extend(_agent_seat_contract_check(workspace, campaign_path))
     grouped = {
         "layout": _check_layout(workspace),
         "python": _check_python_sources(workspace),

@@ -44,7 +44,6 @@ gates after it; recording the same value again is refused as `no_change`.
 | `02_research_need_and_permission` | `{"status": "not_needed" \| "needed_pending" \| "partial_complete" \| "complete" \| "unavailable_risk_accepted", "permission": "not_needed" \| "approved" \| "declined"}` | |
 | `02_current_scale_lock` | `{"risk_accepted": true \| false, "current_scale_lock_permitted": true \| false, "npc_power_scale": "closed" \| "region_anchored_open"}` | `depends_on` includes `02_research_need_and_permission`. `npc_power_scale` is required whenever this decision is recorded. |
 | `06_topology_activation` | `{"primary_topology": <the Stage 1 value>, "build_order": <that topology's manifest order>}`; for `mixed` also the Stage 1 `"primary_branch"` | `depends_on` includes `01_primary_topology_intent`; `trigger_tags` include the topology's activation trigger. |
-| `07_agent_seats` (setup schema 10+) | `{"mode": "off" \| "on_demand"}` | `status: locked`, `source: player`; `play_profile.yaml` `agent_seats.mode` must match before Stage 7 completes. |
 | `09_design_direction_review` | Player approval 1 | Needs gate `first_act_design_complete`. |
 | `09_preparation_approval` | Player approval 2 | Needs gate `cross_read_passed`. |
 

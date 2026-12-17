@@ -31,7 +31,7 @@ installation walkthrough is included below.
 ## Claude Code Plugin
 
 The `claude-plugin/` folder holds RePoG as a Claude Code plugin (version
-0.6.4). It runs the same kind of campaign with extra runtime help: a scene
+0.7.0). It runs the same kind of campaign with extra runtime help: a scene
 note before each turn, a check of each reply, logged dice rolls and smaller
 saves. Its records also keep up with long campaigns: a replaced fact moves to
 its card's history, cards and table rows that fall behind play are refreshed
@@ -50,7 +50,7 @@ Then open an empty folder and ask Claude to start a new RePoG campaign. See
 ## Antigravity Plugin
 
 The `antigravity-plugin/` folder holds RePoG as a plugin for Google
-Antigravity (version 0.6.4). It shares its engine and records with the Claude
+Antigravity (version 0.7.0). It shares its engine and records with the Claude
 Code plugin and adds a scene note to the first model call for each message.
 It leaves out the reply check, images, and the supporting agents. Install it
 from a copy of this repository:
@@ -124,7 +124,7 @@ and CI configuration.
 GitHub's source ZIP contains tracked files and excludes Git history and ignored
 local files. The validated
 player ZIP additionally excludes tests, examples, and maintainer configuration;
-it includes the versioned Agent Seat contracts and a SHA-256 file manifest.
+it includes a SHA-256 file manifest.
 
 ### 2. Extract the ZIP
 
@@ -384,28 +384,6 @@ networks with local, setting-neutral skins; it does not require a map service,
 API key, or generated background image. See
 [`docs/dashboard.md`](docs/dashboard.md).
 
-## RPG Agent Seat
-
-The Dashboard can also act as a shared Table surface for one active browser
-agent, with multiple T3 party-capable characters eligible in the roster.
-Session Zero explicitly chooses `off` or `on_demand`. Supported browsers can
-join, read the next bounded Character Turn Brief, recall only that character's
-knowledge, submit one pending turn, inspect its visible resolution, pause, and
-resume without resetting prior turns. A pending turn is not campaign truth and
-cannot write campaign owners; the GM resolves it with the human turn through
-the normal RPG flow.
-
-Agent Seat now uses versioned, game-independent Agent Pack, Turn Brief, Intent,
-and Resolution contracts. Capability, target, owned-resource, knowledge, stale
-revision, and outcome-authority checks are deterministic; no character name or
-genre-specific regex grants permission. The local Dashboard exposes only the
-controlled character's bounded perspective and pending-turn interface while
-keeping campaign and GM-only files private.
-
-Agent Seat is progressive enhancement. Browsers without the current WebMCP
-draft still render the Dashboard and participant status strip normally. See
-[`docs/agent-seat.md`](docs/agent-seat.md).
-
 ## Optional Checks
 
 ```bash
@@ -416,8 +394,6 @@ python tools/check_companion.py campaign --scope full
 python tools/companion_state.py campaign begin-exchange --operation-id exchange-0001 --expected-state-revision 0
 python tools/check_companion_view.py campaign/companion_view/companion_view_state.json --campaign campaign
 python tools/check_dashboard.py campaign/dashboard/dashboard_state.json
-python tools/agent_seat.py campaign/agent_seat_state.json status
-python tools/compile_agent_brief.py validate-roster campaign
 python tools/check_world_voices.py campaign
 python tools/snapshot.py campaign --label before_scene
 ```
@@ -435,7 +411,6 @@ second game engine.
 - `.claude/`: Claude Code settings, the RePoG output style, read-only
   supporting-agent lanes, and desktop preview entries.
 - `START_HERE.md`: the primary offline installation and first-run card.
-- `OPEN_CAMPAIGN.md`: a compact quick-launch card that points to `START_HERE.md`.
 - `workflows/`: worldbuilding, RPG GM, Companion conversation, distill, and
   audit procedures.
 - `briefs/`: Session 0 interview guidance and composable genre lenses.

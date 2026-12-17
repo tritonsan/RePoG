@@ -1,6 +1,3 @@
-# Preserve exact synthetic evaluation bytes for cross-platform hash verification.
-semantic-review/runs/** -text whitespace=cr-at-eol,-blank-at-eof
-
 # Tests read these files' bytes, so every checkout gets the same line endings
 # whatever core.autocrlf says. A blank campaign owner and its copy under
 # templates/campaign/ always share one ending. LF everywhere:

@@ -208,7 +208,7 @@ def create_snapshot(campaign_path: Path, label: str) -> dict:
     transaction_dir = campaign_path / ".repog-transactions"
     try:
         with campaign_lock(campaign_path):
-            legacy_locks = [name for name in (".session-zero-state.lock", ".agent_seat_state.json.lock") if (campaign_path / name).exists()]
+            legacy_locks = [name for name in (".session-zero-state.lock",) if (campaign_path / name).exists()]
             if legacy_locks:
                 return {"ok": False, "error": "recovery_required", "entries": legacy_locks}
             pending_entries = []

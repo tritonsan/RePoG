@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 
 import file_transaction as tx
-import agent_seat
 import check_state
 import session_zero_state
 import snapshot
@@ -378,10 +377,6 @@ def test_read_guard_reports_pending_batch_without_mutation(tmp_path):
     with pytest.raises(tx.FileTransactionError, match="interrupted transaction"):
         tx.assert_readable(tmp_path)
     assert all(path.read_bytes() == payload for path, payload in before.items())
-    path = tmp_path / "agent_seat_state.json"
-    path.write_text(json.dumps(agent_seat.initial_state()))
-    with pytest.raises(agent_seat.AgentSeatError, match="interrupted transaction"):
-        agent_seat.get_next_turn(path)
     with pytest.raises(session_zero_state.StateError, match="interrupted transaction"):
         session_zero_state._assert_readable_state(tmp_path)
 
@@ -433,26 +428,11 @@ voices._commit({root/"world_voices"/"note.md":b"new body",root/"world_voices"/"i
     assert (directory / "note.md").read_bytes() == b"original body"
 
 
-def test_agent_seat_interruption_does_not_leave_stale_lock(tmp_path):
-    path = tmp_path / "agent_seat_state.json"
-    path.write_text(json.dumps(agent_seat.initial_state()), encoding="utf-8")
-    result = child(tmp_path, '''import agent_seat
-agent_seat._update(root/"agent_seat_state.json",lambda state: os._exit(74))
-''')
-    assert result.returncode == 74, result.stderr
-    assert agent_seat._update(path, lambda state: {"ok": True, "idempotent": True})["ok"]
-
-
 def test_legacy_sentinel_requires_explicit_inspection(tmp_path):
     (tmp_path / ".session-zero-state.lock").write_text("old process")
     with pytest.raises(session_zero_state.StateError, match=".session-zero-state.lock"):
         with session_zero_state._mutation_lock(tmp_path):
             pass
-    path = tmp_path / "agent_seat_state.json"
-    path.write_text(json.dumps(agent_seat.initial_state()))
-    (tmp_path / ".agent_seat_state.json.lock").write_text("")
-    with pytest.raises(agent_seat.AgentSeatError, match=".agent_seat_state.json.lock"):
-        agent_seat._update(path, lambda state: {"idempotent": True})
 
 
 @pytest.mark.parametrize(

@@ -112,8 +112,8 @@ can reveal material the Game Master keeps hidden.
   of this plugin. If you make pictures with your own image tool, the Game
   Master can write prompts for it: adults only, clothed and non-explicit, and
   checked against the campaign's records. Those images follow that tool's rules
-  and your account there. The Companion View, browser-agent seats, and the
-  release and packaging tools are left out too.
+  and your account there. The Companion View and the release and packaging
+  tools are left out too.
 
 ## Speed
 
