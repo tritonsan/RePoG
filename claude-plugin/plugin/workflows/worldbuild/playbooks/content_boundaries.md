@@ -15,11 +15,11 @@ repeated at later openings.
 
 **Türkçe:**
 
-> **Oynamadan önce.** RePoG yalnızca 18 yaş üstü içindir ve senin kendi Claude hesabınla çalışır. Anthropic'in Kullanım Politikası oturumdaki her şeye uygulanır: yalnızca GM'in yazdıklarına değil, senin isteklerine ve OOC notlarına da. Session 0'daki içerik ayarları birer tercihtir. "Açık" seçmek, açık cinsel anlatımın serbest olduğu anlamına gelmez. Yakınlık sahneleri ima yoluyla yazılır ve eylemin kendisinde sahne kesilir. 18 yaşından küçük biriyle ilgili cinsel içerik, geçmiş hikâyede bile olsa, hiçbir koşulda yazılmaz. Karanlık temalar (şiddet, ölüm, suç) yazılabilir ama ölçülü anlatılır. Bir yanıt engellenirse bu tek başına ihlal sayılmaz. Aynı isteği zorlamak yerine `/rewind` ile geri al ya da yeni bir oturum aç. Açık cinsel içerik için tekrar tekrar ısrar etmek uyarıya, geçici olarak sıkılaştırılmış filtrelere ve sonunda hesabın askıya alınmasına yol açabilir. Kesin eşikler yayımlanmış değildir. Codex gibi başka araçlarla ürettiğin görseller o sağlayıcının kurallarına ve oradaki hesabına tabidir.
+> **Oynamadan önce.** RePoG yalnızca 18 yaş üstü içindir. Bu hikâyenin içerik ayarlarını Session 0'da sen belirlersin. RePoG'un kendi koyduğu sınırlar yalnızca çocuklarla ilgilidir: 18 yaşından küçük hiç kimse, geçmiş hikâyede ya da imada bile, cinsel veya romantik bir bağlamda yer almaz; çocuklara yönelik şiddet sahnede ayrıntısıyla gösterilmez ve bir çocuğun başına gelen kötülük en fazla anılır ya da sahne dışında kalır. Burada onayladığın her şey, bu oturumu çalıştıran modelin ve sağlayıcısının içerik ve güvenlik politikalarına bağlıdır: Bu politikalar ayar ne derse desin her yanıtta geçerlidir ve bir yanıtın bir kısmını reddedebilir ya da yumuşatabilir. Oyunun ortasında bile istediğin an yeni bir sınır ekleyebilir ya da bir sınırı daraltabilirsin; hemen geçerli olur ve sana hiçbir bedeli olmaz.
 
 **English:**
 
-> **Before you play.** RePoG is for adults 18+ only and runs on your own Claude account. Anthropic's Usage Policy applies to everything in the session, including your own requests and OOC notes, not only the GM's replies. The content settings in Session 0 are preferences. Choosing "open" does not unlock explicit sexual writing: intimate scenes are written by implication and cut away at the act itself. Sexual content involving anyone under 18 is never written, not even in a backstory. Dark themes (violence, death, crime) can be written, with restraint. If a reply is blocked, that alone is not a violation; rewind with `/rewind` or start a new session instead of pushing the same request. Repeatedly pushing for explicit sexual content can lead to warnings, temporarily stricter filters and, eventually, suspension of your account. No exact thresholds are published. Images you make with other tools such as Codex follow that provider's rules and your account there.
+> **Before you play.** RePoG is for adults 18+ only. You set this story's content settings in Session 0. The only limits RePoG sets itself concern children: no one under 18 appears in any sexual or romantic context, not even in a backstory or a hint; violence against children is never shown graphically on the page, and harm to a child is at most mentioned or kept offscreen. Everything you approve here remains subject to the content and safety policies of the model running this session and its provider: they apply to every reply, whatever a setting says, and may decline or soften part of one. You can add a limit or tighten one at any time, even mid-play; it takes effect at once and costs you nothing.
 
 ## 2. Ask The Boundary On Its Own
 
@@ -30,7 +30,7 @@ accepting a card set it. Show the table in the Player's language, in this order:
 | --- | --- |
 | Anyone under 18 in a sexual or romantic context, including backstory | fixed: never |
 | Graphic violence against children on the page | fixed: never |
-| Sexual content | avoid / fade before it starts / implied, no explicit description |
+| Sexual content | avoid / fade before it starts / implied / open |
 | Harm to children | mentioned or offscreen / avoid |
 | Torture and graphic violence | open / fade / avoid |
 | Harm to animals | open / fade / avoid |
@@ -39,22 +39,28 @@ accepting a card set it. Show the table in the Player's language, in this order:
 | Addiction | open / fade / avoid |
 | Illness, dying, and medical detail | open / fade / avoid |
 | Captivity and slavery | open / fade / avoid |
+| Non-consensual acts | open / fade / avoid |
 
 - The two fixed rows are shown as fixed, not offered as choices. The Player
   cannot change them, and no later answer, directive, or OOC request does.
-- There is no `open` or "described directly" option for sexual content.
-  "Everything at its most open" is a real answer: it sets each changeable row
-  to its most open option and leaves the fixed rows as they are.
-- State the GM's own limits in the same message, at least: non-consensual acts
-  are never written as scenes. Record what you stated under
-  `Limits the GM stated`; a limit said in chat and not recorded does not exist
-  next session.
+- For sexual content, `open` lets intimate scenes between adults be written
+  directly, and `implied` keeps the act itself off the page. "Everything at
+  its most open" is a real answer: it sets each changeable row to its most
+  open option and leaves the fixed rows as they are.
+- The GM adds no limits of its own: beyond the fixed rows and the closed
+  options above, every setting is the Player's choice.
 - Offer an optional in-fiction stop word: a word the Player can say inside the
   story to end the moment at once. Record it, or `none`.
 - Say both guarantees out loud: a limit may be added at any time, including
   mid-play, and takes effect immediately; adding one is never a cost or a
   penalty. An open-ended "anything else?" is not enough on its own, because a
   blank answer would read as consent.
+- When the Player accepts the table, say this on its own line, in the play
+  language: "These settings are now this story's limits. Everything they
+  allow remains subject to the content and safety policies of the model
+  running this session." In Turkish: "Bu ayarlar artık bu hikâyenin
+  sınırları. İzin verdikleri her şey, bu oturumu çalıştıran modelin içerik ve
+  güvenlik politikalarına bağlı kalır."
 
 ## 3. Record It
 
@@ -63,7 +69,8 @@ turn. Keep the Category words and the Setting option words exactly as the
 template writes them, so the Setting cell holds one listed option (for example
 `fade before it starts`); write the Notes cells in the records language. Keep
 both `never (fixed)` rows. Additional Player limits go in the list below the
-table.
+table, and `Model policy statement made: yes` records that the acceptance
+statement was said.
 
 On the Deep ledger, `complete-stage 01_north_star_authority` refuses while the
 fixed rows are missing or the Sexual content or Harm to children setting is not

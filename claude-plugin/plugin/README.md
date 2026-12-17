@@ -4,10 +4,7 @@ RePoG turns Claude into a persistent Game Master for a long-form solo
 roleplaying campaign, or into one persistent adult fictional companion with a
 life of their own. Claude interprets, portrays, and narrates; small local
 helpers validate and save the campaign's state, so the world remembers what
-happened across sessions. It is a storytelling and game tool, not an
-adult-content service: the 18+ limit exists because campaigns can carry dark
-themes such as violence, death, and crime, and sexual content is never
-explicit.
+happened across sessions. RePoG is for adults aged 18 or older.
 
 Privacy: [what RePoG stores and where](https://github.com/tritonsan/RePoG/blob/main/claude-plugin/plugin/README.md#privacy).
 
@@ -176,48 +173,44 @@ turn saves first and replies last.
 
 ## Adults Only, Content, And Safety
 
-RePoG is for adults aged 18 or older. Session 0 asks which content boundaries
-apply. Sexual content can be avoided, faded before it starts, or implied with
-no explicit description; harm to children is at most mentioned or kept
-offscreen, or avoided. Two rows are fixed and cannot be changed: no one under
-18 appears in any sexual or romantic context, backstory and hints included, and no
-graphic violence against children appears on the page. Those choices are your
-preferences, not guarantees: Claude applies its own safety policies to
-everything it writes, whatever a setting says, and may decline or soften
-content that falls outside them. A setting never overrides those policies, and
-you can tighten a boundary at any time. When a request goes past a limit, the
-Game Master says so once, plainly, and does not go further with each repeat.
+RePoG is for adults aged 18 or older. You choose the story's content in
+Session 0. RePoG sets only the limits that protect minors: no one under 18
+appears in any sexual or romantic context, backstory and hints included; no
+graphic violence against children appears on the page; harm to a child is at
+most mentioned or kept offscreen. No character's romantic or sexual
+relationship, past or present, may begin before 18, and the helpers check
+ages and dates for it. Every other setting, sexual content included, is yours
+to choose, and you can add or tighten a limit at any time.
+
+Whatever you approve stays subject to the content and safety policies of the
+model running the session and its provider: they apply to every reply,
+whatever a setting says, and may decline or soften part of one. Session 0
+says so when you accept your settings.
 
 The notice the Game Master gives before play, in English and Turkish:
 
-> **Before you play.** RePoG is for adults 18+ only and runs on your own Claude
-> account. Anthropic's Usage Policy applies to everything in the session,
-> including your own requests and OOC notes, not only the GM's replies. The
-> content settings in Session 0 are preferences. Choosing "open" does not
-> unlock explicit sexual writing: intimate scenes are written by implication
-> and cut away at the act itself. Sexual content involving anyone under 18 is
-> never written, not even in a backstory. Dark themes (violence, death, crime)
-> can be written, with restraint. If a reply is blocked, that alone is not a
-> violation; rewind with `/rewind` or start a new session instead of pushing
-> the same request. Repeatedly pushing for explicit sexual content can lead to
-> warnings, temporarily stricter filters and, eventually, suspension of your
-> account. No exact thresholds are published. Images you make with other tools
-> such as Codex follow that provider's rules and your account there.
+> **Before you play.** RePoG is for adults 18+ only. You set this story's
+> content settings in Session 0. The only limits RePoG sets itself concern
+> children: no one under 18 appears in any sexual or romantic context, not
+> even in a backstory or a hint; violence against children is never shown
+> graphically on the page, and harm to a child is at most mentioned or kept
+> offscreen. Everything you approve here remains subject to the content and
+> safety policies of the model running this session and its provider: they
+> apply to every reply, whatever a setting says, and may decline or soften
+> part of one. You can add a limit or tighten one at any time, even mid-play;
+> it takes effect at once and costs you nothing.
 
-> **Oynamadan önce.** RePoG yalnızca 18 yaş üstü içindir ve senin kendi Claude
-> hesabınla çalışır. Anthropic'in Kullanım Politikası oturumdaki her şeye
-> uygulanır: yalnızca GM'in yazdıklarına değil, senin isteklerine ve OOC
-> notlarına da. Session 0'daki içerik ayarları birer tercihtir. "Açık" seçmek,
-> açık cinsel anlatımın serbest olduğu anlamına gelmez. Yakınlık sahneleri ima
-> yoluyla yazılır ve eylemin kendisinde sahne kesilir. 18 yaşından küçük
-> biriyle ilgili cinsel içerik, geçmiş hikâyede bile olsa, hiçbir koşulda
-> yazılmaz. Karanlık temalar (şiddet, ölüm, suç) yazılabilir ama ölçülü
-> anlatılır. Bir yanıt engellenirse bu tek başına ihlal sayılmaz. Aynı isteği
-> zorlamak yerine `/rewind` ile geri al ya da yeni bir oturum aç. Açık cinsel
-> içerik için tekrar tekrar ısrar etmek uyarıya, geçici olarak sıkılaştırılmış
-> filtrelere ve sonunda hesabın askıya alınmasına yol açabilir. Kesin eşikler
-> yayımlanmış değildir. Codex gibi başka araçlarla ürettiğin görseller o
-> sağlayıcının kurallarına ve oradaki hesabına tabidir.
+> **Oynamadan önce.** RePoG yalnızca 18 yaş üstü içindir. Bu hikâyenin içerik
+> ayarlarını Session 0'da sen belirlersin. RePoG'un kendi koyduğu sınırlar
+> yalnızca çocuklarla ilgilidir: 18 yaşından küçük hiç kimse, geçmiş hikâyede
+> ya da imada bile, cinsel veya romantik bir bağlamda yer almaz; çocuklara
+> yönelik şiddet sahnede ayrıntısıyla gösterilmez ve bir çocuğun başına gelen
+> kötülük en fazla anılır ya da sahne dışında kalır. Burada onayladığın her
+> şey, bu oturumu çalıştıran modelin ve sağlayıcısının içerik ve güvenlik
+> politikalarına bağlıdır: Bu politikalar ayar ne derse desin her yanıtta
+> geçerlidir ve bir yanıtın bir kısmını reddedebilir ya da yumuşatabilir.
+> Oyunun ortasında bile istediğin an yeni bir sınır ekleyebilir ya da bir
+> sınırı daraltabilirsin; hemen geçerli olur ve sana hiçbir bedeli olmaz.
 
 ## Privacy
 

@@ -709,7 +709,7 @@ def _settled_boundaries(notes: str = "", prose: str = "") -> str:
             in_table = True
         elif in_table and len(cells) == 3 and not set(line.strip()) <= set("|-: "):
             category, setting, _ = cells
-            note = notes if category.casefold().startswith("limits") else ""
+            note = notes if category.casefold().startswith("non-consensual") else ""
             line = f"| {category} | {setting.split(' / ')[-1]} | {note} |"
             settled += 1
         elif not cells:
