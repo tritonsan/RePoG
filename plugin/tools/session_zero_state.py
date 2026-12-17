@@ -114,7 +114,8 @@ FIXED_CONTENT_ROWS = (
     "Graphic violence against children on the page",
 )
 CONTENT_SETTINGS = {
-    "sexual content": ("avoid", "fade before it starts", "implied, no explicit description"),
+    # The last option is the wording of campaigns created before `open`.
+    "sexual content": ("avoid", "fade before it starts", "implied", "open", "implied, no explicit description"),
     "harm to children": ("mentioned or offscreen", "avoid"),
 }
 ANCHOR_FILE = "world_truths.md"

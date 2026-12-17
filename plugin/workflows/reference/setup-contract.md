@@ -54,8 +54,8 @@ on every route, notice included. Its two fixed rows are never offered and never
 change: no one under 18 in any sexual or romantic context, including backstory,
 and no graphic violence against children on the page. No character's romantic
 or sexual relationship, past or present, begins before 18, and no age or
-duration arithmetic may imply it. The GM records the limits it states for its
-own writing.
+duration arithmetic may imply it. Every other setting is the Player's choice,
+subject to the running model's own content and safety policies.
 
 A coherent Starter Bundle or other setup bundle may count as one content
 decision only when its elements belong together. Show how it changes the

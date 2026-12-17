@@ -142,7 +142,7 @@ options.
 Ask the content boundary on its own, with the same structure in every route and
 setting, as `workflows/worldbuild/playbooks/content_boundaries.md` sets out: the
 notice first, the categories recorded in `boundaries.md` with their listed
-options (sexual content is avoid, fade before it starts, or implied; the two
+options (sexual content is avoid, fade before it starts, implied, or open; the two
 fixed rows are never offered as choices), "everything open" as a real answer
 for the changeable rows, and both guarantees said aloud: a limit may be added
 at any time including mid-play, and adding one is never a cost. Never place it

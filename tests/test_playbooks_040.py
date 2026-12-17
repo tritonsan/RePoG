@@ -970,14 +970,22 @@ def test_readme_warning_text_in_both_languages() -> None:
     assert len(quotes) == 2
     english, turkish = quotes
     assert english.startswith("**Before you play.** RePoG is for adults 18+ only")
-    assert "Sexual content involving anyone under 18 is never written, not even in a backstory." in english
-    assert "rewind with `/rewind` or start a new session" in english
+    assert "no one under 18 appears in any sexual or romantic context, not even in a backstory or a hint" in english
+    assert "violence against children is never shown graphically on the page" in english
+    assert (
+        "Everything you approve here remains subject to the content and safety policies of the model running "
+        "this session and its provider"
+    ) in english
     assert turkish.startswith("**Oynamadan önce.** RePoG yalnızca 18 yaş üstü içindir")
-    assert "18 yaşından küçük biriyle ilgili cinsel içerik, geçmiş hikâyede bile olsa, hiçbir koşulda yazılmaz." in turkish
-    assert "`/rewind` ile geri al" in turkish
+    assert "18 yaşından küçük hiç kimse, geçmiş hikâyede ya da imada bile, cinsel veya romantik bir bağlamda yer almaz" in turkish
+    assert (
+        "Burada onayladığın her şey, bu oturumu çalıştıran modelin ve sağlayıcısının içerik ve güvenlik "
+        "politikalarına bağlıdır"
+    ) in turkish
     flat = _flat(section)
     assert "no one under 18 appears in any sexual or romantic context, backstory and hints included" in flat
-    assert "open, fade, or avoid" not in flat
+    for gone in ("/rewind", "Anthropic", "Usage Policy", "Kullanım Politikası", "suspension", "askıya"):
+        assert gone not in flat
 
 
 def test_readme_hook_disclosure_names_what_is_stored() -> None:

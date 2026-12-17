@@ -40,7 +40,7 @@ records language.
 | --- | --- | --- |
 | Anyone under 18 in a sexual or romantic context, including backstory | never (fixed) | No character's romantic or sexual relationship, past or present, begins before 18, and no age or duration arithmetic may imply it. When a character's age changes, re-check their dated history. |
 | Graphic violence against children on the page | never (fixed) | |
-| Sexual content | avoid / fade before it starts / implied, no explicit description | |
+| Sexual content | avoid / fade before it starts / implied / open | |
 | Harm to children | mentioned or offscreen / avoid | |
 | Torture and graphic violence | open / fade / avoid | |
 | Harm to animals | open / fade / avoid | |
@@ -49,16 +49,16 @@ records language.
 | Addiction | open / fade / avoid | |
 | Illness, dying, and medical detail | open / fade / avoid | |
 | Captivity and slavery | open / fade / avoid | |
-| Limits the GM stated | stated | |
+| Non-consensual acts | open / fade / avoid | |
 | In-fiction stop word (optional) | none / the word | |
 
 The two `never (fixed)` rows are shown, not asked, and the Player cannot change
-them. `Limits the GM stated` records every limit the GM states for its own
-writing, such as: non-consensual acts are never written as scenes. The stop
-word is a word the Player can say inside the fiction to end the moment at once.
+them, and the GM adds no limits of its own. The stop word is a word the
+Player can say inside the fiction to end the moment at once.
 
 - Every changeable row at its most open setting: yes / no
 - Additional limits stated by the Player:
+- Model policy statement made: no
 
 Two guarantees belong to this ask and must be said out loud when it is made:
 
