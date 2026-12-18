@@ -14,13 +14,12 @@ asked for a new RePoG campaign or companion here.
    user to confirm before creating anything. One empty folder per campaign
    keeps campaigns apart.
 3. Give the user this two-sentence summary of the content notice, in their
-   language: RePoG is for adults aged 18 or older and runs on their own Claude
-   account, where Anthropic's Usage Policy applies to everything in the
-   session, their own requests included. Its content settings are preferences,
-   not permissions: intimate scenes stay implied, nothing sexual involving
-   anyone under 18 is ever written, and repeatedly pushing for explicit content
-   can lead to warnings or account suspension. If the user says they are
-   younger, create nothing and stop. Session 0 shows the full notice at its
+   language: RePoG is for adults aged 18 or older, and the only limits it sets
+   itself protect minors: no one under 18 in any sexual or romantic context,
+   and no graphic violence against children. Every other content setting is
+   chosen in Session 0 and stays subject to the content and safety policies of
+   the model running the session. If the user says they are younger, create
+   nothing and stop. Session 0 shows the full notice at its
    content step.
 4. Run `sh "${CLAUDE_PLUGIN_ROOT}/scripts/repog.sh" plugin_campaign init .`
    with a short description in the user's language, such as "Creating the

@@ -96,7 +96,7 @@ separate slots into one answer:
    stay in the play/system decision.
 4. **Agency, Authorship, And Boundaries** — ask the content boundary first and
    alone, following `content_boundaries.md` like every other route: the notice,
-   the two fixed rows, each row's own options, the GM's stated limits, an
+   the two fixed rows, each row's own options, the acceptance statement, an
    optional stop word, and both guarantees stated: a limit may be added at any
    time including mid-play, and adding one is never a cost. It never sits
    inside a card. Then, within this same fixed slot, settle the authorship
