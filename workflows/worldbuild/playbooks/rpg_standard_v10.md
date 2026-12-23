@@ -44,8 +44,9 @@ Rows 19 and 20 require explicit Player acceptance. Inactive blocks remain open.
 ## Dependency-Guided Interview
 
 Read only the corresponding semantic module and owner mapping in
-`rpg_standard_deep.md` for rows 1–19. Its quotas, Deep pack procedure, mandatory
-physical questionnaire, and separate module-20/21 acceptance do not apply.
+`rpg_standard_modules.md` for rows 1–19. What it says of quotas, budgets, and
+Deep packs, its mandatory physical questionnaire, and its separate
+module-20/21 acceptance do not apply.
 Independent questions remain independent; there is no reason to bundle play
 mix and pace to meet a count. Rows express coverage, not rigid question order.
 

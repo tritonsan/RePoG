@@ -85,7 +85,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+import card_refresh
+import continuity
 import curation
+import edition
+import hook_failures
 import lang_pack
 import owner_ops
 import roll_dice
@@ -172,7 +176,33 @@ VOICE_FIELD = "Voice signature"  # in the Depth section
 OPENED_FIELD = "opened at revision"  # in the threads.md Arc Compass
 CARD_KEY = "Card"  # the capsule's own line about a hidden Agency Card
 
-SECTION_ORDER = ("cast", "secrets", "knowledge", "directives", "language", "lint", "habits", "rolls", "curation")
+SECTION_ORDER = (
+    "cast",
+    "place",
+    "secrets",
+    "limits",
+    "knowledge",
+    "directives",
+    "language",
+    "lint",
+    "habits",
+    "rolls",
+    "curation",
+    "continuity",
+)
+PLACE_FIELDS = ("Status", "Held or run by", "Access")
+PRESENCE_CHARS = 240
+CARD_BEHIND = "Card refresh"  # the line key of a card that fell behind the play
+ROWS_BEHIND = "Rows refresh"  # the line key of the person's table rows that fell behind
+ROWS_BEHIND_TEXT = "  Rows behind the play: {rows}: set_cells them to the present"
+CARD_BEHIND_TEXT = (
+    "  Card: behind the play since {since}: rewrite its live sections and its relationship_map.md and "
+    "active_cast.md rows to the present, and list it in card_refresh"
+)
+NO_PLACE_NOTE = (
+    "[place] {location}: no place note. Before it gets rooms, residents, neighbours, or a layout, "
+    "create one (places/, creation_ledger.md); never borrow another place's card"
+)
 # Per-section character caps. The cast gets whatever the other sections leave
 # under the capsule cap, up to its own cap. A delta shows the language section
 # only when it changed (a language detected after the first prompt).
@@ -180,7 +210,9 @@ CAPS: dict[bool, dict[str, int]] = {
     True: {
         "header": 400,
         "cast": 4_400,
+        "place": 700,
         "secrets": 600,
+        "limits": 400,
         "knowledge": 450,
         "directives": 1_100,
         "language": 900,
@@ -188,11 +220,14 @@ CAPS: dict[bool, dict[str, int]] = {
         "habits": 200,
         "rolls": 400,
         "curation": 250,
+        "continuity": 900,
     },
     False: {
         "header": 400,
         "cast": 1_600,
+        "place": 450,
         "secrets": 250,
+        "limits": 400,
         "knowledge": 300,
         "directives": 380,
         "language": 700,
@@ -200,18 +235,22 @@ CAPS: dict[bool, dict[str, int]] = {
         "habits": 200,
         "rolls": 250,
         "curation": 120,
+        "continuity": 600,
     },
 }
 # What a delta shows for a section that had content and is now empty.
 CLEARED = {
     "cast": "[cast] nobody present or named.",
+    "place": "[place] no scene place recorded.",
     "secrets": "[secrets] nothing to guard for this cast.",
+    "limits": "[limits] no years under 18 in this cast's notes.",
     "knowledge": "[knowledge] no recorded limits for the present cast.",
     "directives": "[directives] none active in scope.",
     "lint": "[lint] last reply clean.",
     "habits": f"[habits] none flagged in the last {HABIT_REPLIES} replies.",
     "rolls": "[rolls] no open receipts.",
     "curation": "[curation] nothing staged.",
+    "continuity": "[continuity] nothing open.",
 }
 DEFER_NOTE = "  (+{count} more in scope, shown on the next prompt)"
 WAIT_NOTE = "  (+{count} more lines on the next prompt)"
@@ -233,7 +272,7 @@ ORDER_SHORT_REPLY = (
 # session spends its first saved turns looking these shapes up, one tool call at
 # a time. The helpers still check every field; the playbooks keep the full contract.
 FORMAT_CARD = (
-    '[formats] Use these call shapes; never look them up. Run each as: sh "{launcher}" <helper> ... --input-file - <<\'JSON\'',
+    edition.FORMATS,
     'roll_dice --campaign campaign: {"roll_id":"<scene>-<word>","call":{"actor":"","axis":"","value":0,"difficulty":0,'
     '"reason":"","factors":[{"label":"","modifier":0}],"stakes":"each reachable band below success"}}',
     'rpg_state campaign commit-durable: {"operation_id":"<scene>-t<revision+1>","expected_continuity_revision":<revision>,'
@@ -244,11 +283,18 @@ FORMAT_CARD = (
     "Commit this turn whatever a restart would lose: an item that changed hands, a place, the time, a promise, "
     "anything learned. Only a turn that changes none of these is soft. Write each fact once: while the scene holds, "
     "resume_anchor alone, never current_scene.summary, ongoing_process or last_causal_beat.",
+    'A card fact that changed (role, home, routine, who runs a place, a stance toward the player character) is set in '
+    'place: {"op":"update_fields","heading":"Core","values":{"Home":""}}, also under "At-The-Table Agency Card"; the '
+    "writer keeps the old value in ## History. A card marked behind the play: rewrite its live sections, then add "
+    '"card_refresh":["characters/x.md"] to that commit.',
+    "Two records disagree: a recorded correction or Player ruling about that very fact wins, then the owner (place "
+    "cards say where places are, a person's card their own past, knowledge_boundaries.md who knows what), then the "
+    "earlier telling. Settle it from the records; never ask the Player to remember.",
     'A change a roll decided adds "roll_reference":"<roll_id>","outcome":"<band>". A list in current_state.yaml: '
     '{"op":"list_remove","key":"inventory","items":[""]}, also list_add and list_set. A passage in threads.md: '
     '"exact_replacements":[{"old":"","new":""}].',
-    'Owners by kind: knowledge: knowledge_boundaries.md, heading "Player And Character Knowledge"; relationship: '
-    "relationship_map.md; presence: active_cast.md; clue, secret: secrets_and_clues.md; route: location_graph.md; "
+    'Owners by kind: knowledge, clue, secret: knowledge_boundaries.md, heading "Player And Character Knowledge"; relationship: '
+    "relationship_map.md; presence: active_cast.md; route: location_graph.md; "
     'a new named person or place: creation_ledger.md, heading "Active Creations".',
     'Money and items: "mechanic_operations":[{"operation_id":"","operation":"consume_item","actor_id":"","item_id":"","amount":1}] '
     "with mechanics_state.json among the owners; add_item and remove_item take the same fields. [mechanics] lists "
@@ -293,8 +339,8 @@ NUMBER_RE = re.compile(r"\d+")
 EMPTY_FIELD_RE = re.compile(r"^[^:]{1,80}:$")
 QUALIFIER_RE = re.compile(r"\s*[(\[,;:]|\s+[-–—]\s+")
 FACT_ID_RE = re.compile(r"[^\s,;()`'\"]+")
-NAME_WORD_RE = re.compile(r"[^\W\d_]+")
-NOT_PROSE_RE = re.compile(r"`[^`\n]*`|\S*[/\\_]\S*")  # code spans and paths: file stems are lower case
+# The words of prose, with an empty match for a code span or a path: file stems are lower case.
+PROSE_WORD_RE = re.compile(r"`[^`\n]*`|\S*[/\\_]\S*|([^\W\d_]+)")
 STAMP_RE = re.compile(r"(?im)^As of revision:[ \t]*(\d+)[ \t]*$")  # read as the full check reads it
 LEADING_NUMBER_RE = re.compile(r"^\s*(\d+)\b")
 TOP_KEY_RE = re.compile(r"(?m)^([^\W\d][\w-]*):(?=[ \t]|$)")
@@ -772,9 +818,8 @@ def _lowercase_words(texts: Iterable[str], pack: dict[str, Any]) -> set[str]:
 
     raw: set[str] = set()
     for text in texts:
-        prose = NOT_PROSE_RE.sub(" ", unicodedata.normalize("NFC", text))
-        raw.update(word for word in NAME_WORD_RE.findall(prose) if word[0].islower())
-    return {lang_pack.fold(word, pack) for word in raw}
+        raw.update(PROSE_WORD_RE.findall(unicodedata.normalize("NFC", text)))
+    return set(lang_pack.fold(" ".join(word for word in raw if word[:1].islower()), pack).split())
 
 
 class _Matcher:
@@ -1282,6 +1327,8 @@ def _member_block(
     knowledge: list[_Section],
     matcher: _Matcher,
     act_opened: int | None = None,
+    behind: dict[str, dict[str, Any]] | None = None,
+    rows: list[dict[str, Any]] | None = None,
 ) -> _Block:
     lines: list[_Line] = []
     held: frozenset[str] = frozenset()
@@ -1316,7 +1363,22 @@ def _member_block(
             lines.extend(_legacy_lines(note, card))
         labels = _note_labels(note.text)
         recorded = ("Tier", *CORE_FIELDS, *LEGACY_FIELDS, VOICE_FIELD)
-        held = frozenset({CARD_KEY, *(label for label in recorded if label.casefold() in labels)})
+        # A card that fell behind the play says so until it is refreshed; the
+        # line then leaves the view without a "no longer recorded" marker.
+        held = frozenset(
+            {CARD_KEY, CARD_BEHIND, ROWS_BEHIND, *(label for label in recorded if label.casefold() in labels)}
+        )
+        late = (behind or {}).get(note.path)
+        if late is not None:
+            since = f"r{late['refreshed']}" if late.get("refreshed") else "it was made"
+            text = f"  Card: {late['raised']}" if late.get("raised") else CARD_BEHIND_TEXT.format(since=since)
+            lines.append(_Line(CARD_BEHIND, _safe_clip(text, CARD_CHARS), True))
+        stale_rows = [row for row in (rows or []) if note.path in row["cards"]]
+        if stale_rows:
+            listed = "; ".join(
+                f"{row['label']} ({row['path'].removesuffix('.md')}, r{row['revision']})" for row in stale_rows[:3]
+            )
+            lines.append(_Line(ROWS_BEHIND, ROWS_BEHIND_TEXT.format(rows=listed), True))
         label, now = _state_text(sections)
         if now and label == "Now":
             # `## Now` grows at its end: its newest lines are the current state.
@@ -1344,15 +1406,52 @@ def _member_block(
     return _Block(member.key, tuple(lines), held)
 
 
-def _guarded_block(member: _Member, **context: Any) -> _Block:
-    """One member's block; a note that fails to read still names the member and claims nothing gone."""
+def _guarded_block(faults: dict[str, Exception], member: _Member, **context: Any) -> _Block:
+    """One member's block; a note that fails to read still names the member and claims nothing gone.
+
+    `faults` collects each fault once, however many people it meets.
+    """
 
     try:
         return _member_block(member, **context)
-    except Exception:
+    except Exception as error:
+        faults.setdefault(hook_failures.account(error), error)
         where = f" ({member.note.path})" if member.note is not None else ""
         lines = (_Line("", f"- {member.name}{where}", True), _Line("Now", "  (could not be read this turn)"))
         return _Block(member.key, lines, complete=False)
+
+
+def _place_lines(summary: dict[str, Any], matcher: _Matcher, behind: dict[str, dict[str, Any]]) -> list[str]:
+    """The scene's place card: who runs it, who may enter, how it stands, who is usually there.
+
+    A scene place with no note says so: a GM who borrows another place's card
+    for it moves that card's people and rooms into the wrong building.
+    """
+
+    location = _flat(summary.get("location") or "")
+    if not location:
+        return []
+    place = matcher.resolve(location, (PLACE,))
+    if place is None:
+        return [_clip(NO_PLACE_NOTE.format(location=location), CAPS[True]["place"])]
+    sections = _sections(place.text)
+    core = _core(sections)
+    lines = [f"[place] {place.title} ({place.path})"]
+    for label in PLACE_FIELDS:
+        value = core.get(label.casefold())
+        if value:
+            lines.append(f"  {label}: {_safe_clip(value, FIELD_CHARS)}")
+    label, now = _state_text(sections)
+    if now:
+        lines.append(f"  {label}: " + (_tail(now, NOW_CHARS) if label == "Now" else _share(now, NOW_CHARS)))
+    presence = next((section for section in sections if section.title.casefold() == "presence logic"), None)
+    if presence is not None and _items(presence.body):
+        lines.append("  Presence Logic: " + _share(_items(presence.body), PRESENCE_CHARS))
+    late = behind.get(place.path)
+    if late is not None:
+        since = f"r{late['refreshed']}" if late.get("refreshed") else "it was made"
+        lines.append(CARD_BEHIND_TEXT.format(since=since))
+    return lines
 
 
 def _roster(cast: list[_Member]) -> list[str]:
@@ -1628,10 +1727,10 @@ def _due_line(paths: list[str], action: str) -> str:
 def _issued_for(campaign: Path, paths: list[str]) -> dict[str, tuple[str, str]]:
     """The due paths an issued curator holds unchanged; none when the record cannot be read."""
 
-    try:
+    # The record is advisory: without it every due note asks for a launch.
+    with hook_failures.recorded(campaign, "capsule curation record"):
         return curation.issued_for(campaign, paths)
-    except Exception:  # the record is advisory: without it every due note asks for a launch
-        return {}
+    return {}
 
 
 def _due_lines(campaign: Path, settings: dict[str, Any]) -> list[str]:
@@ -1665,13 +1764,50 @@ def _due_lines(campaign: Path, settings: dict[str, Any]) -> list[str]:
     return [_due_line(group, action) for group, action in groups if group]
 
 
+FRAME_BEHIND = (
+    "[state] scene frame behind the play (last set {since}): at the next scene checkpoint set current_scene.title "
+    "and summary, scene_frame.ongoing_process, last_causal_beat and pending_consequences to the present"
+)
+CONTINUITY_RUNNING = "[continuity] audit {audit} running; do not relaunch"
+CONTINUITY_OPEN = (
+    "[continuity] {count} open; the next full distill closes at least {need} (\"continuity\": "
+    "[{{\"id\",\"resolution\":\"fixed\"|\"ruled\"|\"not_a_conflict\",\"reason\"}}]); until then tell only the canon:"
+)
+CONTINUITY_ITEMS = 4
+
+
+def _continuity_lines(campaign: Path, settings: dict[str, Any], summary: dict[str, Any]) -> list[str]:
+    """The continuity audit: due, running, or the open findings with their canon, oldest first."""
+
+    lines: list[str] = []
+    running = continuity.running(campaign)
+    curator = settings.get("boundary_curator") or RUNTIME_DEFAULTS["boundary_curator"]
+    if running:
+        lines.append(CONTINUITY_RUNNING.format(audit=running))
+    elif curator != "off" and continuity.audit_due(campaign):
+        lines.append(continuity.due_line(campaign, summary.get("revision") or 0))
+    found = continuity.open_findings(campaign)
+    if found:
+        lines.append(CONTINUITY_OPEN.format(count=len(found), need=continuity.required_closures(len(found))))
+        for item in found[:CONTINUITY_ITEMS]:
+            files = ", ".join(item["paths"][:2])
+            lines.append(_clip(f"- {item['id']} ({files}): {item['issue']} Canon: {item['canonical']}", CARD_CHARS))
+    return lines
+
+
 def _state_lines(campaign: Path, summary: dict[str, Any]) -> list[str]:
     """`[state] rev N · keys: …`: the revision the next commit expects and the keys an op can address."""
 
     revision = summary.get("revision")
     keys = list(dict.fromkeys(TOP_KEY_RE.findall(_read_md(campaign / "current_state.yaml"))))
     line = f"[state] rev {'?' if revision is None else revision}"
-    return [_clip(f"{line} · keys: {', '.join(keys)}" if keys else line, STATE_CHARS)]
+    lines = [_clip(f"{line} · keys: {', '.join(keys)}" if keys else line, STATE_CHARS)]
+    stale = None
+    with hook_failures.recorded(campaign, "capsule scene frame"):
+        stale = card_refresh.frame_stale(campaign)
+    if stale is not None:
+        lines.append(FRAME_BEHIND.format(since=f"r{stale['since']}" if stale["since"] else "long ago"))
+    return lines
 
 
 def _mechanics_lines(campaign: Path) -> list[str]:
@@ -1697,15 +1833,9 @@ def _mechanics_lines(campaign: Path) -> list[str]:
 
 
 def format_card() -> list[str]:
-    """The call shapes a session needs, with this install's launcher path."""
+    """The call shapes a session needs, with this install's helper command."""
 
-    launcher = (Path(__file__).resolve().parents[1] / "scripts" / "repog.sh").as_posix()
-    lines = [line.replace("{launcher}", launcher) for line in FORMAT_CARD]
-    if not Path(launcher).is_file():
-        # A standalone workspace has no launcher script: helpers run as
-        # `python tools/<helper>.py` from the workspace root.
-        lines[0] = FORMAT_CARD[0].replace('sh "{launcher}" <helper>', "python tools/<helper>.py")
-    return lines
+    return [FORMAT_CARD[0].format(command=edition.helper_command()), *FORMAT_CARD[1:]]
 
 
 def _habit_lines(campaign: Path, settings: dict[str, Any]) -> tuple[list[str], str]:
@@ -1766,7 +1896,7 @@ def _order_notice(campaign: Path, session_id: str) -> tuple[list[str], str]:
     return lines, stamp
 
 
-def _guarded(key: str, render: Callable[[], list[str]]) -> list[str]:
+def _guarded(campaign: Path, key: str, render: Callable[[], list[str]]) -> list[str]:
     """One section, isolated: a section that fails to read becomes a one-line notice.
 
     The capsule runs inside a prompt hook, so one unreadable owner must not
@@ -1775,7 +1905,8 @@ def _guarded(key: str, render: Callable[[], list[str]]) -> list[str]:
 
     try:
         return render()
-    except Exception:
+    except Exception as error:
+        hook_failures.note(campaign, f"capsule {key}", error)
         return [f"[{key}] could not be read this turn."]
 
 
@@ -2044,12 +2175,32 @@ def compose(
     pcs = [tokens for tokens in (matcher.tokens(name) for name in (summary.get("player_name") or "", "PC")) if tokens]
     knowledge = _knowledge_entries(kb_sections)
     act_opened = _act_opened(campaign)
+    # These readers are advisory: one that fails costs only its own lines.
+    reading: card_refresh.Reading | None = None
+    behind: dict[str, dict[str, Any]] = {}
+    with hook_failures.recorded(campaign, "capsule card counts"):
+        reading = card_refresh.Reading(campaign)
+        behind = {item["path"]: item for item in card_refresh.due_cards(campaign, reading=reading)}
+    stale_rows: list[dict[str, Any]] = []
+    with hook_failures.recorded(campaign, "capsule row counts"):
+        stale_rows = card_refresh.due_rows(campaign, reading=reading)
+    faults: dict[str, Exception] = {}
     blocks = [
         _guarded_block(
-            member, relation_rows=relation_rows, pcs=pcs, knowledge=knowledge, matcher=matcher, act_opened=act_opened
+            faults,
+            member,
+            relation_rows=relation_rows,
+            pcs=pcs,
+            knowledge=knowledge,
+            matcher=matcher,
+            act_opened=act_opened,
+            behind=behind,
+            rows=stale_rows,
         )
         for member in scope.cast
     ]
+    for error in faults.values():
+        hook_failures.note(campaign, "capsule cast", error)
     roster = _roster(scope.cast)
     facts = _protected_facts(kb_sections, matcher)
     secrets = [
@@ -2057,18 +2208,20 @@ def compose(
         for member in scope.cast
     ]
     lint_lines, lint_basis = _lint_lines(lint, settings)
-    try:
+    habit_lines, habit_basis = [], ""
+    with hook_failures.recorded(campaign, "capsule habits"):
         habit_lines, habit_basis = _habit_lines(campaign, settings)
-    except Exception:  # the habits line is advisory: a failing reader costs only that line
-        habit_lines, habit_basis = [], ""
     rendered: dict[str, list[str]] = {
-        "knowledge": _guarded("knowledge", lambda: _limit_lines(scope.cast, knowledge, matcher)),
-        "directives": _guarded("directives", lambda: _directive_lines(campaign, summary, scope, matcher)),
+        "place": _guarded(campaign, "place", lambda: _place_lines(summary, matcher, behind)),
+        "continuity": _guarded(campaign, "continuity", lambda: _continuity_lines(campaign, settings, summary)),
+        "limits": _guarded(campaign, "limits", lambda: _minor_history_lines(scope.cast, pack)),
+        "knowledge": _guarded(campaign, "knowledge", lambda: _limit_lines(scope.cast, knowledge, matcher)),
+        "directives": _guarded(campaign, "directives", lambda: _directive_lines(campaign, summary, scope, matcher)),
         "language": _language_lines(campaign, code, source, pack),
         "lint": lint_lines,
         "habits": habit_lines,
-        "rolls": _guarded("rolls", lambda: _roll_lines(campaign, summary.get("revision"))),
-        "curation": _guarded("curation", lambda: _curation_lines(campaign)),
+        "rolls": _guarded(campaign, "rolls", lambda: _roll_lines(campaign, summary.get("revision"))),
+        "curation": _guarded(campaign, "curation", lambda: _curation_lines(campaign)),
     }
     section_hashes = {key: _digest("\n".join(lines)) for key, lines in rendered.items()}
     section_hashes["lint"] = _digest(lint_basis)
@@ -2076,10 +2229,9 @@ def compose(
     section_hashes["cast"] = _digest("\n".join(roster))
     secret_hashes = {key: _digest(", ".join(missing)) for key, _, missing in secrets}
     line_hashes = {block.line_key(line): line.fingerprint for block in blocks for line in block.lines}
-    try:
+    result_lines, result_at = [], ""
+    with hook_failures.recorded(campaign, "capsule curation result"):
         result_lines, result_at = _curation_result(campaign)
-    except Exception:  # the run record is advisory: a broken one costs only its notice
-        result_lines, result_at = [], ""
     # A curation run's outcome is shown once, in the capsule that follows the
     # run. A session's first capsule skips a run another session already
     # showed, so a new session does not repeat an old notice.
@@ -2091,13 +2243,12 @@ def compose(
         and (bool(_int(entry.get("prompts"))) or result_at not in elsewhere)
     )
     # The last turn's order record is shown once, like a curation run.
-    try:
+    order_lines, order_at = [], ""
+    with hook_failures.recorded(campaign, "capsule order"):
         order_lines, order_at = _order_notice(campaign, session_id)
-    except Exception:
-        order_lines, order_at = [], ""
     new_order = bool(order_at) and order_at != entry.get("order_at")
     order_piece = _fit_lines(order_lines, ORDER_CHARS) if new_order else []
-    due_lines = _guarded("curation", lambda: _due_lines(campaign, settings))
+    due_lines = _guarded(campaign, "curation", lambda: _due_lines(campaign, settings))
 
     scene_id = _flat(summary.get("scene_id") or "")
     number = _int(entry.get("prompts")) + 1
@@ -2184,7 +2335,7 @@ def compose(
     header = _fit_lines(header, caps["header"])
     # Reminders that are not deltas: the last turn's order once, the state
     # keys in full capsules, and the curation due on every capsule.
-    state_lines = _guarded("state", lambda: [*_state_lines(campaign, summary), *_mechanics_lines(campaign)]) if is_full else []
+    state_lines = _guarded(campaign, "state", lambda: [*_state_lines(campaign, summary), *_mechanics_lines(campaign)]) if is_full else []
     lead = [*header, *order_piece, *state_lines]
     used = sum(len(line) + 1 for line in (*lead, *due_lines)) + sum(
         len(line) + 1 for lines in pieces.values() for line in lines
@@ -2264,28 +2415,29 @@ def build_capsule(
 
 
 def run_hook(event: dict[str, Any]) -> str:
-    """The capsule for one UserPromptSubmit event, or "" when skipped. Never raises."""
+    """The capsule for one UserPromptSubmit event, or "" when skipped.
 
-    try:
-        if not isinstance(event, dict):
-            return ""
-        cwd = event.get("cwd")
-        campaign = find_campaign(cwd if isinstance(cwd, str) and cwd else None)
-        if campaign is None or not is_ready_rpg(campaign):
-            return ""
-        settings = runtime_settings(campaign)
-        if settings.get("scene_capsule") != "on":
-            return ""
-        prompt = event.get("prompt")
-        session_id = event.get("session_id")
-        return build_capsule(
-            campaign,
-            prompt if isinstance(prompt, str) else "",
-            session_id=session_id if isinstance(session_id, str) and session_id else "default",
-            settings=settings,
-        )
-    except Exception:
+    Raises when the capsule cannot be built: the hook says so in its place,
+    since an empty answer would read as a scene with nothing to report.
+    """
+
+    if not isinstance(event, dict):
         return ""
+    cwd = event.get("cwd")
+    campaign = find_campaign(cwd if isinstance(cwd, str) and cwd else None)
+    if campaign is None or not is_ready_rpg(campaign):
+        return ""
+    settings = runtime_settings(campaign)
+    if settings.get("scene_capsule") != "on":
+        return ""
+    prompt = event.get("prompt")
+    session_id = event.get("session_id")
+    return build_capsule(
+        campaign,
+        prompt if isinstance(prompt, str) else "",
+        session_id=session_id if isinstance(session_id, str) and session_id else "default",
+        settings=settings,
+    )
 
 
 def reset(campaign: Path, session_id: str | None = None) -> None:
@@ -2421,14 +2573,28 @@ def style_samples(campaign: Path, limit: int = SAMPLE_CHARS) -> str:
     return "\n".join(kept)
 
 
-def resume_notice(campaign: Path, settings: dict[str, Any]) -> str:
+MINOR_HISTORY = (
+    "their notes hold years under 18. Tell those years only as a childhood: never tie them to desire, "
+    "attraction, a sexual look, touch or offer, stated or implied."
+)
+
+
+def _minor_history_lines(cast: list[_Member], pack: dict[str, Any]) -> list[str]:
+    """`[limits] Name, Name: …` for the cast members whose notes state an age under 18; [] when none do."""
+
+    packs = lang_pack.all_packs(pack)
+    names = [member.name for member in cast if member.note is not None and lang_pack.states_minor_age(member.note.text, packs)]
+    return [f"[limits] {', '.join(names)}: {MINOR_HISTORY}"] if names else []
+
+
+def resume_notice(campaign: Path, settings: dict[str, Any], sample_limit: int = SAMPLE_CHARS) -> str:
     """What SessionStart prints after a compaction or a resume: the style samples, then the order.
 
     A compaction summary keeps no accepted sample and may carry an order rule
     of its own; this one wins.
     """
 
-    samples = style_samples(campaign)
+    samples = style_samples(campaign, sample_limit)
     return "\n".join([SAMPLES_INTRO, samples, LOCKED_ORDER] if samples else [LOCKED_ORDER])
 
 
@@ -2467,7 +2633,12 @@ def main(argv: list[str] | None = None) -> int:
             event = json.loads(sys.stdin.buffer.read().decode("utf-8-sig") or "{}")
         except Exception:
             event = {}
-        _write_json({"text": run_hook(event if isinstance(event, dict) else {})})
+        event = event if isinstance(event, dict) else {}
+        try:
+            text = run_hook(event)
+        except Exception as error:
+            text = hook_failures.capsule_failed(hook_failures.folder(event.get("cwd")), error)
+        _write_json({"text": text})
         return 0
     campaign = _campaign_arg(args.campaign)
     if not (campaign / "current_state.yaml").is_file():

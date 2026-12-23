@@ -50,9 +50,10 @@ can reveal material the Game Master keeps hidden.
   (turns Claude Code auto memory off and selects the RePoG output style for
   that folder) and a short `CLAUDE.md`. Existing files are never overwritten.
 - **Hooks:** four, each a shell script in `scripts/` whose Python step runs
-  `tools/hook_entry.py` and is skipped without Python 3.10 or later; the
-  Python command they find is cached in the plugin's data folder. They never
-  stop your prompt or Claude's reply, the curation, capsule, and lint steps
+  `tools/hook_entry.py` and is skipped without Python 3.10 or later. They never
+  stop your prompt or Claude's reply; a step that fails is counted in
+  `campaign/.repog-runtime/hook_failures.json`, without campaign text, and
+  mentioned to you once if it happens again. The curation, capsule, and lint steps
   follow their runtime switches below, and nothing they read or write leaves
   your computer. The first three do nothing outside a folder that holds a
   plugin campaign.
@@ -225,8 +226,7 @@ helpers and hooks make no network calls and it has no telemetry or accounts.
 Web research happens only when you ask for it, through Claude's own web tools.
 Campaign files stay in your project folder, and your conversation is processed
 by Claude under your Anthropic account's terms. The hooks read campaign files
-and Claude Code's local transcript and write only inside `campaign/`, apart
-from the cached Python command in the plugin's data folder. RePoG's
+and Claude Code's local transcript and write only inside `campaign/`. RePoG's
 forget operation removes campaign content; it does not erase Claude Code's own
 session transcripts on your computer. A Companion remembers you only through
 plain files in its `campaign/` folder that you can read, edit, or delete;

@@ -31,7 +31,7 @@ installation walkthrough is included below.
 ## Claude Code Plugin
 
 The `claude-plugin/` folder holds RePoG as a Claude Code plugin (version
-0.7.1). It runs the same kind of campaign with extra runtime help: a scene
+0.8.0). It runs the same kind of campaign with extra runtime help: a scene
 note before each turn, a check of each reply, logged dice rolls and smaller
 saves. Its records also keep up with long campaigns: a replaced fact moves to
 its card's history, cards and table rows that fall behind play are refreshed
@@ -50,7 +50,7 @@ Then open an empty folder and ask Claude to start a new RePoG campaign. See
 ## Antigravity Plugin
 
 The `antigravity-plugin/` folder holds RePoG as a plugin for Google
-Antigravity (version 0.7.0). It shares its engine and records with the Claude
+Antigravity (version 0.8.0). It shares its engine and records with the Claude
 Code plugin and adds a scene note to the first model call for each message.
 It leaves out the reply check, images, and the supporting agents. Install it
 from a copy of this repository:
@@ -75,7 +75,9 @@ readable, and usable as a downloaded folder:
 2. **Causal GM and continuity:** player-authorship protection, bounded
    character knowledge, natural NPC presence, independent trajectories,
    resumable scene frames, conditional persistence, advancement, and playable
-   breathing room.
+   breathing room. Long campaigns keep their records current: a replaced fact
+   moves to its card's history, and cards and table rows that fall behind play
+   are named at the next distill.
 3. **Safe mechanics and transactions:** reproducible dice, strict resource and
    condition changes, revisions, monotonic operation identity, replay
    protection, atomic visual approval, rollback, and return to the interrupted

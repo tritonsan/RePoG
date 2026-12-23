@@ -10,8 +10,8 @@ New schema-v10+ setups use `rpg_standard_v10.md`; this route retains its budget.
 ## Shared Semantic Modules
 
 Read only the current module's semantic guidance and mapped immediate owners
-from `rpg_standard_deep.md` for modules 1–19. Its legacy 21-module accounting,
-Deep pack procedure, and separate module-20/21 acceptance do not apply here.
+from `rpg_standard_modules.md` for modules 1–19. What it says of Deep packs and
+its separate module-20/21 acceptance do not apply here.
 The shared interview contract determines whether a follow-up is a genuine
 separate decision or clarification, not the number of storage fields.
 

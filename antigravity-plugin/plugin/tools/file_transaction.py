@@ -96,7 +96,7 @@ def target_path(root: Path, value: str | Path) -> tuple[str, Path]:
     return value, path
 
 
-def _same_file_key(relative: str) -> str:
+def same_file_key(relative: str) -> str:
     """One key per target whatever the spelling, where file systems fold case or normalization.
 
     `os.path.normcase` folds case only on Windows, but macOS also opens two
@@ -259,7 +259,7 @@ def _validated_journal(root: Path, journal: Path) -> tuple[dict, list[tuple[Path
         if not isinstance(record, dict) or set(record) != {"path", "before", "after"}:
             raise FileTransactionError("recovery_required", "transaction target record is invalid")
         relative, target = target_path(root, record["path"])
-        normalized = _same_file_key(relative)
+        normalized = same_file_key(relative)
         if normalized in seen:
             raise FileTransactionError("recovery_required", "duplicate transaction target")
         seen.add(normalized)
@@ -356,7 +356,7 @@ def commit_files(
     seen = set()
     for relative, payload in changes.items():
         relative, target = target_path(root, relative)
-        key = _same_file_key(relative)
+        key = same_file_key(relative)
         if key in seen or (payload is not None and not isinstance(payload, bytes)):
             raise FileTransactionError("input_invalid", "transaction targets must be unique byte payloads")
         seen.add(key)

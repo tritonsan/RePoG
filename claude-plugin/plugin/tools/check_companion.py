@@ -11,6 +11,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import plain_yaml
+
 
 PROFILE_STATUSES = {"pending", "locked", "inactive"}
 PROFILE_SCHEMAS = {1, 2}
@@ -139,13 +141,13 @@ def _finding(severity: str, rule: str, message: str, path: Path) -> dict[str, st
 def _read(path: Path, findings: list[dict[str, str]]) -> str:
     try:
         return path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         findings.append(_finding("error", "companion_read_failed", str(exc), path))
         return ""
 
 
 def _clean(value: Any) -> str:
-    return str(value).strip().strip("'\"`")
+    return plain_yaml.bare(str(value))
 
 
 def _top_values(text: str) -> dict[str, str]:
@@ -155,25 +157,12 @@ def _top_values(text: str) -> dict[str, str]:
             continue
         match = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*):\s*(.*)$", line)
         if match:
-            result[match.group(1)] = match.group(2).strip()
+            result[match.group(1)] = plain_yaml.strip_comment(match.group(2))
     return result
 
 
 def _block(text: str, key: str) -> str:
-    lines = text.splitlines()
-    start = None
-    for index, line in enumerate(lines):
-        if re.match(rf"^{re.escape(key)}:\s*$", line):
-            start = index + 1
-            break
-    if start is None:
-        return ""
-    selected: list[str] = []
-    for line in lines[start:]:
-        if line and not line.startswith(" "):
-            break
-        selected.append(line)
-    return "\n".join(selected)
+    return plain_yaml.block(text, key)
 
 
 def _nested_values(text: str, key: str) -> dict[str, str]:
@@ -225,16 +214,7 @@ def _check_misplaced_parallelism_keys(
 
 
 def _yaml_list(text: str, key: str) -> list[str]:
-    inline = re.search(rf"(?m)^{re.escape(key)}:[ \t]*\[(.*?)\][ \t]*$", text)
-    if inline:
-        return [_clean(item) for item in inline.group(1).split(",") if _clean(item)]
-    block = re.search(rf"(?m)^{re.escape(key)}:[ \t]*$", text)
-    if not block:
-        return []
-    tail = text[block.end():]
-    end = re.search(r"(?m)^\S", tail)
-    body = tail[: end.start()] if end else tail
-    return [_clean(match.group(1)) for match in re.finditer(r"(?m)^\s+-\s+(.+?)\s*$", body)]
+    return plain_yaml.list_of(text, key, 0)
 
 
 def _bool(value: Any) -> bool | None:
@@ -312,7 +292,7 @@ def _note_for_id(directory: Path, entity_id: str) -> Path | None:
         if _slug(path.stem) == target:
             return path
         try:
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
         declared = _field(text, "Companion id") or _field(text, "Character id")
@@ -651,7 +631,7 @@ def _validate_state(
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         findings.append(_finding("error", "companion_state_invalid", str(exc), path))
         return {}
     if not isinstance(data, dict):
@@ -1147,7 +1127,7 @@ def _validate_visual_policy(campaign: Path, *, experience_mode: str, findings: l
         return
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return  # The shared visual checker reports the parse failure.
     pending = data.get("pending")
     if isinstance(pending, dict):
@@ -1223,7 +1203,7 @@ def _validate_companion_view(
         findings.append(_finding(item.get("severity", "error"), item.get("rule", "companion_view_invalid"), item.get("message", "Companion View is invalid."), state_path))
     try:
         projection = json.loads(state_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return
     # A draft preflight checks the bundled projection's shape and player-safe
     # contents, but activation is a finalization step after the profile locks.

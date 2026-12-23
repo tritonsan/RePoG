@@ -49,6 +49,13 @@ should agree, and each is a warning:
   names, one-word table cells, and template text are left out; under `auto`
   the records language is the one the lint last saw in the replies
   (`lang_pack.campaign_records_language`, shared with the writer);
+- `check_incomplete`: a rule could not run, with the kind of error and its
+  place in the helper; what it covers was not checked (an error when the check
+  after a distill stopped as a whole, which leaves the distill saved);
+- `file_not_utf8` (error): a file holds bytes that are not UTF-8, with the
+  place of the first; no helper can read it until it is saved as UTF-8;
+- `hook_step_failing` (info): a background step failed more than once and
+  within the last week (`campaign/.repog-runtime/hook_failures.json`);
 - under numeric grounding, `power_band_mismatch` (a numeric Power Band below
   the note's highest stat) and `tier_cap_exceeded` (a stat above the
   `rules.md` `## Tier Caps` line `- T1: n` for its tier). A `rules.md` line
@@ -212,14 +219,19 @@ fiction; it updates the scene frame and optional active-cast handoff without a
 continuity revision. It may also edit `directives.md` and `glossary.md`, so an
 OOC-only table rule needs no fictional revision. A successful durable response
 with `full_distill_required: true` has safely stored current truth but sets
-`narration_allowed: false` until the routed full distill completes. Neither
+`narration_allowed: false` until the routed full distill completes. Its
+`distill_ahead` lists, as `{path, rule, message}`, what that distill would be
+refused without (cards and rows behind the play, place conflicts, the oldest
+open audit findings) and a continuity audit that is due. Neither
 command decides whether a turn was soft, what happened in the fiction, which
 facts matter, or what the Player should be told.
 
 Every success result (durable, checkpoint, distill, curation, act, and an
 idempotent retry) carries `next_expected_revision`, the
 `expected_continuity_revision` the next payload needs; a `stale_revision`
-failure carries it too. Durable, checkpoint, distill, and act results add
+failure carries it too. A fault of the writer itself answers with
+`failure_category: "internal_error"`, its traceback on standard error; repeat
+the same operation unchanged. Durable, checkpoint, distill, and act results add
 `reply`, a short English note on the next step: send the whole reply as text
 now, or first finish the distill when `narration_allowed` is false. The GM
 reads it and never shows it. `template --kind durable|checkpoint|distill|act` is
@@ -272,7 +284,7 @@ characters) says the next distill rotates the log.
 
 `commit-distill` also accepts `expected_continuity_revision: "current"` and
 `deferred_reconcile: [{"path", "reason"}]`. Before applying anything it runs
-the full check and gates on `cast_dead_listed`, `cast_present_missing`,
+these rules of the full check and gates on `cast_dead_listed`, `cast_present_missing`,
 `relationship_dead_active`, `location_unmapped`, `stacked_sections`,
 `now_overflow`, and `minor_romance_history`: a gated finding on a file the
 payload neither mutates nor defers refuses the distill with
@@ -739,7 +751,7 @@ deleting it loses none: roll receipts (`rolls.jsonl`), the lint record
 writer), and `order_last.json` (written by a host's after-reply hook, where one runs). `repog_runtime.py`
 reads the `play_profile.yaml` `runtime:` switches, each defaulting when
 absent: `presentation_lint` (`on`), `scene_capsule` (`on`), and
-`boundary_curator` (`background`). `persistence_order` has one effective value,
+`boundary_curator` (`inline`). `persistence_order` has one effective value,
 `commit_then_narrate`; `narrate_then_commit` stays valid for older profiles and
 means the same order. It resolves the records language as
 `narration.records_language`, or
@@ -750,6 +762,13 @@ stays empty.
 
 - The Claude Code plugin adds `hook_entry.py`, the single entry its hook
   scripts call; it is host-specific and ships only with the plugin.
+- `hook_failures.py` is where a host's hooks count a step that fails.
+- `plain_yaml.py` is the one reader of the short YAML the campaign files hold,
+  so a value reads back the way the writer stored it: `Room #4`, a quoted
+  name, a comma inside quotes, a list with remarks beside and between its
+  items.
+- `edition.py` holds what this edition does differently from the other two;
+  every other helper they share is the same file.
 - `scene_capsule.py` builds the hidden capsule a host's prompt hook injects: a
   header with revision, day, location, scene, and the order
   (`order: reads and rolls → commit every changed fact → whole reply last`); the cast in

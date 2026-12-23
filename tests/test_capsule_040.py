@@ -446,6 +446,7 @@ def test_due_notes_of_a_curator_presumed_gone_ask_for_a_launch_again(campaign: P
 
 
 def test_due_notes_a_finished_curator_left_unchanged_wait_for_the_distill(campaign: Path) -> None:
+    _profile(campaign, "runtime:\n  boundary_curator: background\n")
     _due(campaign, "characters/witness.md")
     packet = _issue(campaign, ago=60)
     staged = Path(packet["staging_path"])
@@ -740,3 +741,43 @@ def test_style_samples_stay_within_their_budget(campaign: Path) -> None:
     assert samples.endswith("…")
     assert len(samples) <= scene_capsule.SAMPLE_CHARS
     assert scene_capsule.style_samples(campaign / "missing") == ""
+
+
+# -- 0.4.2: a cast member whose note holds years under 18 -------------------
+
+
+def test_a_cast_member_with_years_under_18_gets_a_limits_line(campaign: Path) -> None:
+    card = _noted_card(campaign, stamp=1, opened=None)
+    capsule = _build(campaign, "Vera Marr limana bakıyor.", full=True)
+    assert "[limits]" not in capsule
+    _write(card, card.read_text(encoding="utf-8") + "\n- History: at fifteen she ran errands for the harbour clerk.\n")
+    capsule = _build(campaign, "Vera Marr limana bakıyor.", full=True)
+    line = next(line for line in capsule.splitlines() if line.startswith("[limits]"))
+    assert "Vera Marr" in line and "childhood" in line and "implied" in line
+
+
+def test_states_minor_age_reads_every_pack() -> None:
+    import lang_pack
+
+    packs = lang_pack.all_packs(lang_pack.load_pack("en"))
+    assert lang_pack.states_minor_age("At fifteen she ran errands.", packs)
+    assert lang_pack.states_minor_age("On dört yaşındayken limanda çalıştı.", packs)
+    assert not lang_pack.states_minor_age("A woman of forty runs the dock.", packs)
+    assert not lang_pack.states_minor_age("Fifteen years ago the dock burned.", packs)
+    # After a person's genitive a span is an age; after a month's it is days, and a date before an age is no span.
+    assert lang_pack.states_minor_age("Yelsu'nun on beşinden yirmi iki yaşına kadar hanında çalıştı.", packs)
+    assert not lang_pack.states_minor_age("Ekim'in on beşinden yirmi ikisine kadar limanda kaldı.", packs)
+    assert not lang_pack.states_minor_age("Ayın on beşinden yirmi iki yaşındaki kâhyanın dönüşüne kadar limanda kaldı.", packs)
+
+
+@pytest.mark.parametrize(
+    "language, critical, clean",
+    [("tr", "kritik başarı", "temiz başarı"), ("de", "kritischer Erfolg", "sauberer Erfolg"),
+     ("es", "éxito crítico", "éxito limpio"), ("fr", "réussite critique", "réussite nette")],
+)
+def test_success_bands_show_in_the_play_language(language: str, critical: str, clean: str) -> None:
+    import roll_dice
+
+    assert roll_dice.band_label("critical_success", language) == critical
+    assert roll_dice.band_label("clean_success", language) == clean
+    assert roll_dice.band_label("critical_success", "en") == "critical success"

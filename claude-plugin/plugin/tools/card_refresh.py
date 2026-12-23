@@ -427,14 +427,16 @@ def _name_forms(cards: list[Card], pack: dict[str, Any], player: str) -> None:
         card.names = [form for form in dict.fromkeys(forms) if form]
 
 
-def _contains(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
-    size = len(needle)
-    return any(haystack[index : index + size] == needle for index in range(len(haystack) - size + 1))
+def _phrase(words: Iterable[str]) -> str:
+    """Folded words as one string. No word holds a space, so `_phrase(name) in _phrase(text)` finds whole words
+    in order, and it is one string search instead of a comparison at every word of the log."""
+
+    return f" {' '.join(words)} "
 
 
-def _log_entries(campaign: Path, pack: dict[str, Any], *, archives: bool = False) -> list[tuple[int, str, tuple[str, ...]]]:
-    """(revision, receipt text, folded words) for each durable receipt, oldest first; with `archives`, the
-    rotated logs too (each revision once)."""
+def _log_entries(campaign: Path, pack: dict[str, Any], *, archives: bool = False) -> list[tuple[int, str, str]]:
+    """(revision, receipt text, its folded words as a phrase) for each durable receipt, oldest first; with
+    `archives`, the rotated logs too (each revision once)."""
 
     texts = []
     if archives:
@@ -448,27 +450,43 @@ def _log_entries(campaign: Path, pack: dict[str, Any], *, archives: bool = False
     for text in texts:
         for revision, body in receipts(text):
             found.setdefault(revision, body)
-    return [(revision, body, tuple(lang_pack.words(body, pack))) for revision, body in sorted(found.items())]
+    return [(revision, body, _phrase(lang_pack.words(body, pack))) for revision, body in sorted(found.items())]
 
 
-def _names_card(card: "Card", text: str, words: tuple[str, ...]) -> bool:
-    return card.path in text or any(_contains(words, name) for name in card.names)
+def _named_after(card: "Card", entries: list[tuple[int, str, str]], since: int = -1) -> int:
+    """How many receipts after revision `since` wrote the card or named it."""
+
+    names = [_phrase(name) for name in card.names]
+    return sum(
+        1
+        for revision, text, words in entries
+        if revision > since and (card.path in text or any(name in words for name in names))
+    )
 
 
-def activity(campaign: Path, cards: list[Card] | None = None) -> dict[str, dict[str, Any]]:
+class Reading:
+    """The cards with their name forms and the log's receipts, read once for every count that needs both."""
+
+    def __init__(self, campaign: Path, texts: dict[str, str] | None = None, cards: list[Card] | None = None) -> None:
+        self.campaign = Path(campaign)
+        self.pack = _pack(self.campaign)
+        self.player = state_summary(self.campaign).get("player_name") or ""
+        self.cards = load_cards(self.campaign, texts) if cards is None else cards
+        _name_forms(self.cards, self.pack, self.player)
+        self.entries = _log_entries(self.campaign, self.pack)
+
+
+def activity(campaign: Path, cards: list[Card] | None = None, reading: Reading | None = None) -> dict[str, dict[str, Any]]:
     """Per card path: its refresh revision, the later durable revisions that wrote it or named it, and
     whether the session log starts after the refresh (so the count is a lower bound)."""
 
-    campaign = Path(campaign)
-    cards = load_cards(campaign) if cards is None else cards
-    pack = _pack(campaign)
-    _name_forms(cards, pack, state_summary(campaign).get("player_name") or "")
-    entries = _log_entries(campaign, pack)
+    reading = reading or Reading(campaign, cards=cards)
+    cards, entries = reading.cards, reading.entries
     first = min((revision for revision, _, _ in entries), default=None)
     result: dict[str, dict[str, Any]] = {}
     for card in cards:
         since = card.refreshed or 0
-        count = sum(1 for revision, text, words in entries if revision > since and _names_card(card, text, words))
+        count = _named_after(card, entries, since)
         result[card.path] = {
             "title": card.title,
             "refreshed": card.refreshed,
@@ -480,7 +498,7 @@ def activity(campaign: Path, cards: list[Card] | None = None) -> dict[str, dict[
     return result
 
 
-def due_cards(campaign: Path, cards: list[Card] | None = None) -> list[dict[str, Any]]:
+def due_cards(campaign: Path, cards: list[Card] | None = None, reading: Reading | None = None) -> list[dict[str, Any]]:
     """Cards whose count of later revisions reached the campaign's threshold, most behind first.
 
     Any tier counts: a T1 card that play keeps writing or naming is in use,
@@ -489,7 +507,7 @@ def due_cards(campaign: Path, cards: list[Card] | None = None) -> list[dict[str,
     threshold = refresh_after(Path(campaign))
     found = [
         {"path": path, **info}
-        for path, info in activity(Path(campaign), cards).items()
+        for path, info in activity(Path(campaign), cards, reading).items()
         if (threshold > 0 and info["count"] >= threshold) or info["raised"]
     ]
     return sorted(found, key=lambda item: (not item["raised"], -item["count"], item["path"]))
@@ -558,7 +576,7 @@ def lifetime_counts(campaign: Path, cards: list[Card] | None = None) -> dict[str
     pack = _pack(campaign)
     _name_forms(cards, pack, state_summary(campaign).get("player_name") or "")
     entries = _log_entries(campaign, pack, archives=True)
-    return {card.path: sum(1 for _, text, words in entries if _names_card(card, text, words)) for card in cards}
+    return {card.path: _named_after(card, entries) for card in cards}
 
 
 def promotions(campaign: Path, cards: list[Card] | None = None) -> list[dict[str, Any]]:
@@ -639,16 +657,16 @@ def _cell(header: list[str], row: list[str], name: str) -> str:
     return row[position].strip() if position < len(row) else ""
 
 
-def table_rows(campaign: Path, texts: dict[str, str] | None = None) -> list[dict[str, Any]]:
+def table_rows(
+    campaign: Path, texts: dict[str, str] | None = None, reading: Reading | None = None
+) -> list[dict[str, Any]]:
     """Every row of the two tables: file, key (what set_cells takes), label, revision, the name groups a
     receipt must all name to count for it, and the cards it belongs to."""
 
     campaign = Path(campaign)
     texts = texts or {}
-    pack = _pack(campaign)
-    cards = load_cards(campaign, texts)
-    player = state_summary(campaign).get("player_name") or ""
-    _name_forms(cards, pack, player)
+    reading = reading or Reading(campaign, texts)
+    pack, cards, player = reading.pack, reading.cards, reading.player
     index: dict[tuple[str, ...], Card] = {}
     for card in cards:
         if card.folder == "characters":
@@ -692,7 +710,9 @@ def table_rows(campaign: Path, texts: dict[str, str] | None = None) -> list[dict
     return found
 
 
-def due_rows(campaign: Path, texts: dict[str, str] | None = None) -> list[dict[str, Any]]:
+def due_rows(
+    campaign: Path, texts: dict[str, str] | None = None, reading: Reading | None = None
+) -> list[dict[str, Any]]:
     """Rows that `runtime.card_refresh_after` later durable revisions named (both people, or the one who is
     not the player character) since the row's `Revision`: they no longer say what is true."""
 
@@ -700,15 +720,17 @@ def due_rows(campaign: Path, texts: dict[str, str] | None = None) -> list[dict[s
     threshold = refresh_after(campaign)
     if threshold <= 0:
         return []
-    entries = _log_entries(campaign, _pack(campaign))
+    reading = reading or Reading(campaign, texts)
+    entries = reading.entries
     found = []
-    for row in table_rows(campaign, texts):
+    for row in table_rows(campaign, texts, reading):
         if not row["groups"]:
             continue
+        groups = [[_phrase(name) for name in group] for group in row["groups"]]
         count = sum(
             1
             for revision, _, words in entries
-            if revision > row["revision"] and all(any(_contains(words, name) for name in group) for group in row["groups"])
+            if revision > row["revision"] and all(any(name in words for name in group) for group in groups)
         )
         if count >= threshold:
             found.append({**row, "count": count})
@@ -741,16 +763,17 @@ def place_conflicts(campaign: Path, texts: dict[str, str] | None = None) -> list
         ) if form]
         for card in places
     }
+    phrases = {path: [_phrase(form) for form in names] for path, names in forms.items()}
     region = {card.path: _fields(_sections(card.text).get("Core", [])).get("Region or parent place", "") for card in places}
 
     def named(text: str) -> list[Card]:
-        words = tuple(lang_pack.words(text, pack))
-        hits = [card for card in places if any(_contains(words, form) for form in forms[card.path])]
+        words = _phrase(lang_pack.words(text, pack))
+        hits = [card for card in places if any(name in words for name in phrases[card.path])]
         # A shorter name inside a longer one ("Kadıköy" in "Kadıköy Barlar Sokağı") is not a second place.
-        longest = {card.path: max(len(form) for form in forms[card.path] if _contains(words, form)) for card in hits}
+        longest = {card.path: max(len(form) for form in forms[card.path] if _phrase(form) in words) for card in hits}
         return [card for card in hits if not any(
             other is not card and longest[other.path] > longest[card.path]
-            and any(_contains(other_form, form) for other_form in forms[other.path] for form in forms[card.path])
+            and any(name in other_name for other_name in phrases[other.path] for name in phrases[card.path])
             for other in hits
         )]
 

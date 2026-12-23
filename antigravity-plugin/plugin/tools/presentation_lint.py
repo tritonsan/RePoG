@@ -63,7 +63,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import hook_failures
 import lang_pack
+import plain_yaml
 from lang_pack import (
     available_codes,
     compile_patterns,
@@ -2123,50 +2125,10 @@ def glossary_variants(text: str) -> list[dict[str, str]]:
     return pairs
 
 
-def _yaml_scalar(value: str) -> str:
-    value = value.strip()
-    if value[:1] in {'"', "'"}:
-        end = value.find(value[0], 1)
-        if end > 0:
-            return value[1:end].strip()
-    if " #" in value:
-        value = value.split(" #", 1)[0]
-    return value.strip().strip("'\"")
-
-
-def _inline_list(value: str) -> list[str]:
-    try:
-        decoded = json.loads(value)
-    except json.JSONDecodeError:
-        return [_yaml_scalar(part) for part in value.strip().strip("[]").split(",") if _yaml_scalar(part)]
-    return [str(item).strip() for item in decoded if str(item).strip()] if isinstance(decoded, list) else []
-
-
 def _yaml_list(text: str, key: str) -> list[str]:
     """The first `key:` list in a simple YAML file, inline (`[a, b]`) or as `- item` lines."""
 
-    lines = text.splitlines()
-    for index, line in enumerate(lines):
-        match = re.match(rf"^(\s*){re.escape(key)}:[ \t]*(.*?)[ \t]*$", line)
-        if not match:
-            continue
-        indent = len(match.group(1))
-        inline = match.group(2)
-        if inline and not inline.startswith("#"):
-            return _inline_list(inline.split(" #", 1)[0].strip()) if inline.startswith("[") else []
-        items: list[str] = []
-        for child in lines[index + 1 :]:
-            stripped = child.strip()
-            if not stripped or stripped.startswith("#"):
-                continue
-            child_indent = len(child) - len(child.lstrip(" "))
-            if child_indent >= indent and (stripped == "-" or stripped.startswith(("- ", "-\t"))):
-                items.append(_yaml_scalar(stripped[1:]))
-                continue
-            if child_indent <= indent:
-                break
-        return [item for item in items if item]
-    return []
+    return [item.strip() for item in plain_yaml.list_of(text, key) if item.strip()]
 
 
 def campaign_avoid_phrases(campaign: Path) -> list[str]:
@@ -2436,16 +2398,10 @@ def run_hook(event: dict[str, Any]) -> dict[str, Any] | None:
     Returns the record written to `lint_last.json`, or None when skipped: no
     ready RPG campaign, lint switched off, no transcript or prompt, or an
     out-of-character prompt answered in fewer than OOC_MIN_WORDS words of
-    prose with no age-rule finding. Never raises.
+    prose with no age-rule finding. A lint that breaks raises: the hook entry
+    records it and goes on.
     """
 
-    try:
-        return _run_hook(event)
-    except Exception:
-        return None
-
-
-def _run_hook(event: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(event, dict):
         return None
     cwd = event.get("cwd")
@@ -2683,7 +2639,8 @@ def _hook_main() -> int:
     except Exception:
         return 0
     if isinstance(event, dict):
-        run_hook(event)
+        with hook_failures.recorded(hook_failures.folder(event.get("cwd")), "presentation lint"):
+            run_hook(event)
     return 0
 
 

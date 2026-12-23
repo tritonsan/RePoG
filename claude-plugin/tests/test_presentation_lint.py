@@ -976,6 +976,11 @@ def test_cli_hook_reads_stdin_with_a_bom_and_prints_nothing(campaign: Path, tmp_
         completed = _cli("hook", stdin=junk, cwd=tmp_path / "work")
         assert (completed.returncode, completed.stdout) == (0, b"")
 
+    (_runtime(campaign) / LINT_LAST).unlink()
+    (_runtime(campaign) / LINT_LAST).mkdir()  # the result cannot be stored
+    completed = _cli("hook", stdin=event, cwd=tmp_path / "work")
+    assert (completed.returncode, completed.stdout, completed.stderr) == (0, b"", b"")
+
 
 def test_cli_report_prints_ascii_aggregates(campaign: Path, tmp_path: Path) -> None:
     runtime = _runtime(campaign)

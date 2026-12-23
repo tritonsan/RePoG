@@ -21,6 +21,9 @@ import time
 from pathlib import Path
 from typing import Any, Iterable
 
+import edition
+import plain_yaml
+
 
 RUNTIME_DIR = ".repog-runtime"
 # Runtime records shared between components (spec 0.4.0 §2.1): the writer
@@ -49,20 +52,17 @@ SHORT_REPLY_WORDS = 60
 # before a tool call does not reliably reach the Player on this host: it ends
 # up in the model's reasoning, so `narrate_then_commit` stays a valid value for
 # older profiles and means this same order.
-# Antigravity has no hook that sees the finished reply yet, so the
-# presentation lint stays off, and no background curator agent, so the GM
-# folds due notes itself at the distill.
 RUNTIME_DEFAULTS: dict[str, str] = {
     "persistence_order": "commit_then_narrate",
-    "presentation_lint": "off",
+    "presentation_lint": edition.PRESENTATION_LINT,
     "scene_capsule": "on",
-    "boundary_curator": "inline",
+    "boundary_curator": edition.BOUNDARY_CURATOR,
 }
 RUNTIME_ALLOWED: dict[str, set[str]] = {
     "persistence_order": {"commit_then_narrate", "narrate_then_commit"},
     "presentation_lint": {"on", "off"},
     "scene_capsule": {"on", "off"},
-    "boundary_curator": {"inline", "off"},
+    "boundary_curator": set(edition.BOUNDARY_CURATORS),
 }
 
 
@@ -192,18 +192,9 @@ def runtime_dir(campaign: Path) -> Path:
     return path
 
 
-def _strip_scalar(value: str) -> str:
-    value = value.strip()
-    if " #" in value:
-        value = value.split(" #", 1)[0].rstrip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
-        value = value[1:-1]
-    return value
-
-
 def top_scalar(text: str, key: str) -> str:
     match = re.search(rf"(?m)^{re.escape(key)}:[ \t]*(.*?)[ \t]*$", text)
-    return _strip_scalar(match.group(1)) if match else ""
+    return plain_yaml.scalar(match.group(1)) if match else ""
 
 
 def block_scalars(text: str, parent: str) -> dict[str, str]:
@@ -231,7 +222,7 @@ def block_scalars(text: str, parent: str) -> dict[str, str]:
             continue
         match = re.match(r"^([A-Za-z0-9_-]+):[ \t]*(.*)$", stripped)
         if match:
-            values[match.group(1)] = _strip_scalar(match.group(2))
+            values[match.group(1)] = plain_yaml.scalar(match.group(2))
     return values
 
 
@@ -280,55 +271,14 @@ def is_ready_rpg(campaign: Path) -> bool:
 
 
 def _block_list(text: str, parent: str, key: str) -> list[str]:
-    lines = text.splitlines()
-    items: list[str] = []
-    in_parent = False
-    in_key = False
-    key_indent = 0
-    for line in lines:
-        if re.match(rf"^{re.escape(parent)}:\s*$", line):
-            in_parent = True
-            continue
-        if in_parent and line.strip() and not line.startswith((" ", "\t")) and not line.lstrip().startswith("#"):
-            break
-        if not in_parent:
-            continue
-        match = re.match(rf"^(\s+){re.escape(key)}:[ \t]*(.*)$", line)
-        if match:
-            inline = match.group(2).strip()
-            if inline.startswith("["):
-                try:
-                    decoded = json.loads(inline)
-                    return [str(item) for item in decoded] if isinstance(decoded, list) else []
-                except json.JSONDecodeError:
-                    return [part.strip().strip("'\"") for part in inline.strip("[]").split(",") if part.strip()]
-            in_key = True
-            key_indent = len(match.group(1))
-            continue
-        if in_key:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            indent = len(line) - len(line.lstrip(" "))
-            if stripped.startswith("- ") and indent >= key_indent:
-                items.append(_strip_scalar(stripped[2:]))
-            elif indent <= key_indent:
-                break
-    return items
+    return plain_yaml.list_of(plain_yaml.block(text, parent), key)
 
 
 def _nested_scalar(text: str, parent: str, key: str) -> str:
-    inside = False
-    for line in text.splitlines():
-        if re.match(rf"^{re.escape(parent)}:\s*$", line):
-            inside = True
-            continue
-        if inside and line.strip() and not line.startswith((" ", "\t")) and not line.lstrip().startswith("#"):
-            break
-        if inside:
-            match = re.match(rf"^\s+{re.escape(key)}:[ \t]*(.*)$", line)
-            if match:
-                return _strip_scalar(match.group(1))
+    for line in plain_yaml.block(text, parent).splitlines():
+        name, colon, value = line.strip().partition(":")
+        if colon and name == key:
+            return plain_yaml.scalar(value)
     return ""
 
 

@@ -331,28 +331,21 @@ def fold(text: str, pack: dict[str, Any] | None) -> str:
     return _fold(str(text or ""), _fold_mode(pack))
 
 
-def _is_word_char(char: str) -> bool:
-    if char.isalnum():
-        return True
-    # Combining marks belong to the word they sit on (Devanagari vowel signs,
-    # Hebrew points, an undecomposed dot above).
-    return char > "\x7f" and unicodedata.category(char).startswith("M")
+_NOT_WORD_RE = re.compile(r"[^\w\x00-\x7f]")  # non-ASCII punctuation, and the combining marks `\w` leaves out
+
+
+@lru_cache(maxsize=32)
+def _word_runs(marks: str) -> re.Pattern[str]:
+    return re.compile(rf"(?:[^\W_]|[{marks}])+" if marks else r"[^\W_]+")
 
 
 @lru_cache(maxsize=64)
 def _tokens(text: str) -> tuple[str, ...]:
-    found: list[str] = []
-    start = -1
-    for index, char in enumerate(text):
-        if _is_word_char(char):
-            if start < 0:
-                start = index
-        elif start >= 0:
-            found.append(text[start:index])
-            start = -1
-    if start >= 0:
-        found.append(text[start:])
-    return tuple(found)
+    # Combining marks belong to the word they sit on (Devanagari vowel signs,
+    # Hebrew points, an undecomposed dot above).
+    odd = set(_NOT_WORD_RE.findall(text))
+    marks = "".join(sorted(char for char in odd if unicodedata.category(char).startswith("M")))
+    return tuple(_word_runs(marks).findall(text))
 
 
 def tokens(text: str) -> list[str]:
@@ -935,6 +928,27 @@ def minor_romance(text: str, packs: Iterable[dict[str, Any]]) -> list[tuple[tupl
             if not any(age[0] < kept[1] and kept[0] < age[1] for kept in pairs):
                 pairs[age] = term
     return sorted(pairs.items())
+
+
+def states_minor_age(text: str, packs: Iterable[dict[str, Any]]) -> bool:
+    """Whether `text` states an age under 18 by any pack's `age_patterns` ("on beş yaşında", "at fifteen").
+
+    The capsule uses it to mark a cast member whose note holds years under 18.
+    """
+
+    text = unicodedata.normalize("NFC", str(text or ""))
+    for pack in packs:
+        if not isinstance(pack, dict):
+            continue
+        patterns = compile_patterns(pack, "age_patterns")
+        if not patterns:
+            continue
+        folded = fold(text, pack)
+        for pattern in patterns:
+            for match in pattern.finditer(folded):
+                if match.end() > match.start() and _stated_minor(match, pack):
+                    return True
+    return False
 
 
 def says_any(text: str, key: str, packs: Iterable[dict[str, Any]] | None = None) -> bool:

@@ -112,7 +112,7 @@ def test_utf8_input_with_a_bom_needs_no_warning(campaign: Path, tmp_path: Path, 
 
 
 def test_launcher_exports_utf8_settings() -> None:
-    script = (PLUGIN / "scripts" / "repog.sh").read_text(encoding="utf-8")
+    script = (PLUGIN / "scripts" / "python.sh").read_text(encoding="utf-8")
     assert "PYTHONUTF8=1" in script and "PYTHONIOENCODING=utf-8" in script
     assert "export PYTHONUTF8 PYTHONIOENCODING" in script
 

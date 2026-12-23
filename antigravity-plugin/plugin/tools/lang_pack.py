@@ -331,28 +331,21 @@ def fold(text: str, pack: dict[str, Any] | None) -> str:
     return _fold(str(text or ""), _fold_mode(pack))
 
 
-def _is_word_char(char: str) -> bool:
-    if char.isalnum():
-        return True
-    # Combining marks belong to the word they sit on (Devanagari vowel signs,
-    # Hebrew points, an undecomposed dot above).
-    return char > "\x7f" and unicodedata.category(char).startswith("M")
+_NOT_WORD_RE = re.compile(r"[^\w\x00-\x7f]")  # non-ASCII punctuation, and the combining marks `\w` leaves out
+
+
+@lru_cache(maxsize=32)
+def _word_runs(marks: str) -> re.Pattern[str]:
+    return re.compile(rf"(?:[^\W_]|[{marks}])+" if marks else r"[^\W_]+")
 
 
 @lru_cache(maxsize=64)
 def _tokens(text: str) -> tuple[str, ...]:
-    found: list[str] = []
-    start = -1
-    for index, char in enumerate(text):
-        if _is_word_char(char):
-            if start < 0:
-                start = index
-        elif start >= 0:
-            found.append(text[start:index])
-            start = -1
-    if start >= 0:
-        found.append(text[start:])
-    return tuple(found)
+    # Combining marks belong to the word they sit on (Devanagari vowel signs,
+    # Hebrew points, an undecomposed dot above).
+    odd = set(_NOT_WORD_RE.findall(text))
+    marks = "".join(sorted(char for char in odd if unicodedata.category(char).startswith("M")))
+    return tuple(_word_runs(marks).findall(text))
 
 
 def tokens(text: str) -> list[str]:

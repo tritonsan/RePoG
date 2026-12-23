@@ -546,10 +546,10 @@ materialized preparation package.
 
 ## Schema-V7 RPG Standard / Deep Decision Map
 
-Use `workflows/worldbuild/playbooks/rpg_standard_deep.md` as the authoritative
-procedure. Standard completes this core in 21–30 content decisions. Deep uses
-the same core plus triggered packs in 30–45 decisions before any separately
-approved extension:
+Use `workflows/worldbuild/playbooks/rpg_standard_deep.md` and its
+`rpg_standard_modules.md` as the authoritative procedure. Standard completes
+this core in 21–30 content decisions. Deep uses the same core plus triggered
+packs in 30–45 decisions before any separately approved extension:
 
 1. Campaign Promise And Player Fantasy.
 2. Research Need And Source Boundary.

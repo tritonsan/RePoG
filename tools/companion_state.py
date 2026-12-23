@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import plain_yaml
 from file_transaction import FileTransactionError, assert_readable, campaign_lock, commit_files, recover, target_path
 
 
@@ -266,9 +267,7 @@ def _yaml_scalar(path: Path, key: str) -> str:
     except OSError as exc:
         raise CompanionStateError(f"cannot read {path.name}: {exc}") from exc
     match = re.search(rf"(?m)^\s*{re.escape(key)}:\s*(.*?)\s*$", text)
-    if match is None:
-        return ""
-    return match.group(1).strip().strip("\"'")
+    return plain_yaml.scalar(match.group(1)) if match else ""
 
 
 def _companion_view_expected(campaign: Path) -> bool:

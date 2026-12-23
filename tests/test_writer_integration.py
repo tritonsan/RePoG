@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import continuity
 import roll_dice
 import rpg_state
 
@@ -528,3 +529,101 @@ def test_an_ooc_directive_can_ride_a_checkpoint(campaign: Path) -> None:
     assert "| D-001 | global | No weather talk. | OOC request, revision 0 | active |" in (
         campaign / "directives.md"
     ).read_text(encoding="utf-8")
+
+
+def _findings(campaign: Path, *findings: object) -> None:
+    folder = campaign / ".repog-runtime" / "continuity"
+    folder.mkdir(parents=True)
+    payload = {"audit_id": "audit-r0-1", "base_revision": 0, "findings": list(findings)}
+    (folder / "audit-r0-1.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _close(campaign: Path, *closures: dict, **extra) -> dict:
+    payload = {"operation_id": "d-1", "expected_continuity_revision": "current", "trigger": "manual", **extra}
+    return rpg_state.commit_distill(campaign, {**payload, "continuity": [{"reason": "settled", **item} for item in closures]})
+
+
+@pytest.mark.parametrize("paths", [None, 3, {"a": 1}, [7, None, ""], "characters/witness.md"])
+def test_no_shape_of_a_findings_file_locks_the_campaign(campaign: Path, paths: object) -> None:
+    """The auditor is a model: what it stages may be off, and a distill has to close it all the same."""
+
+    _findings(campaign, {"id": "C1", "paths": paths, "issue": ["told", "twice"]}, {"id": None, "issue": None}, "loose", None)
+    [finding] = continuity.open_findings(campaign)
+    assert finding["paths"] == (["characters/witness.md"] if isinstance(paths, str) else [])
+    assert _close(campaign, {"id": "audit-r0-1:C1", "resolution": "ruled"})["ok"]
+    assert continuity.open_findings(campaign) == []
+
+
+def test_two_findings_under_one_id_are_closed_one_by_one(campaign: Path) -> None:
+    _findings(campaign, {"id": "C1", "issue": "The first."}, {"id": "C1", "issue": "The second."})
+    assert [item["id"] for item in continuity.open_findings(campaign)] == ["audit-r0-1:C1", "audit-r0-1:C1-2"]
+    with pytest.raises(rpg_state.RPGStateError) as refused:
+        _close(campaign, {"id": "audit-r0-1:C1", "resolution": "ruled"})
+    assert "The second." in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "spelling", ["characters/Witness.md", "campaign/characters/witness.md", ".\\characters\\witness.md", "{whole}/characters/witness.md"]
+)
+def test_a_finding_may_name_its_file_in_any_way(campaign: Path, spelling: str) -> None:
+    _findings(campaign, {"id": "C1", "paths": [spelling.format(whole=campaign)], "issue": "Told two ways."})
+    assert _close(campaign, {"id": "audit-r0-1:C1", "resolution": "fixed"}, mutations=FOLD)["ok"]
+
+
+def test_a_fix_saved_before_the_distill_counts_in_any_spelling(campaign: Path) -> None:
+    _findings(campaign, {"id": "C1", "paths": ["characters/Witness.md"], "issue": "Told two ways."})
+    staged = campaign / ".repog-runtime" / "continuity" / "audit-r0-1.json"
+    os.utime(staged, (time.time() - 60, time.time() - 60))
+    assert _close(campaign, {"id": "audit-r0-1:C1", "resolution": "fixed"})["ok"]
+
+
+def test_half_an_emoji_neither_locks_a_distill_nor_hides_a_save(
+    campaign: Path, capsysbinary: pytest.CaptureFixture[bytes]
+) -> None:
+    _findings(campaign, {"id": "C1", "issue": "Told two ways \ud83d."})
+    assert _close(campaign, {"id": "audit-r0-1:C1", "resolution": "ruled"})["ok"]
+    assert "Told two ways ?." in (campaign / "session_log.md").read_text(encoding="utf-8")
+    rpg_state._emit({"text": "half \ud83d, and Kılıç"})
+    assert json.loads(capsysbinary.readouterr().out) == {"text": "half \ud83d, and Kılıç"}
+
+
+def test_a_file_that_is_not_utf8_is_named_and_the_distill_stands(campaign: Path) -> None:
+    note = campaign / "characters" / "witness.md"
+    note.write_bytes(note.read_bytes() + "\nKılıç\n".encode("cp1254"))
+    result = _close(campaign)
+    assert result["ok"] and not result["narration_allowed"]
+    found = rpg_state._candidate_checker().check_campaign(campaign, scope="full")["findings"]
+    named = [Path(item["path"]) for item in found if item["rule"] == "file_not_utf8"]
+    assert named == [note]
+    shown = [item["severity"] for item in result["full_check"]["findings"]]
+    assert shown == sorted(shown)  # errors before warnings
+
+
+def test_a_distill_that_stands_says_so_when_the_check_breaks(campaign: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_: object, **__: object) -> dict:
+        raise KeyError("a line of the campaign")
+
+    checker = rpg_state._candidate_checker()
+    monkeypatch.setattr(rpg_state, "_candidate_checker", lambda: checker)
+    whole = checker.check_campaign
+    monkeypatch.setattr(checker, "check_campaign", lambda *a, scope, **k: broken() if scope == "full" else whole(*a, scope=scope, **k))
+    result = _close(campaign)
+    [finding] = result["full_check"]["findings"]
+    assert result["ok"] and not result["narration_allowed"] and finding["rule"] == "check_incomplete"
+    assert "KeyError" in finding["message"] and "a line of the campaign" not in finding["message"]
+    assert "distilled through revision 0" in (campaign / "session_log.md").read_text(encoding="utf-8").lower()
+
+
+def test_a_fault_of_the_tool_itself_answers_like_any_failure(
+    campaign: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    def broken(*_: object) -> dict:
+        raise TypeError("unexpected")
+
+    monkeypatch.setitem(rpg_state.COMMANDS, "commit-durable", broken)
+    (tmp_path / "payload.json").write_text("{}", encoding="utf-8")
+    code = rpg_state.main([str(campaign), "commit-durable", "--input-file", str(tmp_path / "payload.json")])
+    out, err = capsys.readouterr()
+    answer = json.loads(out)
+    assert code == 1 and answer["failure_category"] == "internal_error" and "TypeError: unexpected" in answer["failure_reason"]
+    assert "Traceback" in err

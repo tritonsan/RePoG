@@ -24,15 +24,21 @@ import shutil
 import sys
 import tempfile
 import time
+import traceback
+import unicodedata
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
+import card_refresh
+import continuity
 import curation
 import file_transaction
+import hook_failures
 import lang_pack
 import name_check
 import owner_ops
+import plain_yaml
 import repog_runtime
 import roll_dice
 
@@ -81,9 +87,19 @@ DISTILL_GATE_RULES = frozenset(
         "stacked_sections",
         "now_overflow",
         "minor_romance_history",
+        "card_refresh_due",
     }
 )
 UNDEFERRABLE_GATE_RULES = frozenset({"minor_romance_history"})
+# A card that fell behind the play is reconciled only by a declared refresh
+# (`card_refresh`), never by an unrelated edit of the same note; the cards of
+# the people present and of the scene's place cannot go to the curator, since
+# play keeps changing them under its hash check.
+REFRESH_GATE_RULE = "card_refresh_due"
+# Checked on what the distill would leave, never deferred (persistence playbook 3D).
+ROW_GATE_RULE = "row_refresh_due"
+PLACE_GATE_RULE = "place_conflict"
+CONTINUITY_GATE_RULE = "continuity_open"
 # Full-check warnings after a distill that put their file on the curator's list.
 CURATION_DUE_RULES = frozenset(
     {
@@ -94,6 +110,7 @@ CURATION_DUE_RULES = frozenset(
         "records_language_mismatch",
         "stacked_sections",
         "note_core_missing",
+        "card_refresh_due",
     }
 )
 # A cited roll whose band names one of these left a mark the records must carry.
@@ -115,8 +132,9 @@ BOUNDARIES = {"ordinary", "scene_checkpoint", "full_distill"}
 # deliberately limited to bookkeeping: it never inspects narration, judges
 # semantic quality, or adds a separate validation pass.
 KIND_AUTHORITY_TOKENS: tuple[tuple[frozenset[str], str], ...] = (
-    (frozenset({"knowledge", "disclosure", "secrecy", "epistemic"}), "knowledge_boundaries.md"),
-    (frozenset({"clue", "secret"}), "secrets_and_clues.md"),
+    # A found clue or a told secret is knowledge; secrets_and_clues.md is GM prep
+    # and only ever a cold target, so it cannot be an immediate owner.
+    (frozenset({"knowledge", "disclosure", "secrecy", "epistemic", "clue", "secret"}), "knowledge_boundaries.md"),
     (frozenset({"relationship", "bond"}), "relationship_map.md"),
     (frozenset({"presence", "whereabouts"}), "active_cast.md"),
     (frozenset({"route", "adjacency"}), "location_graph.md"),
@@ -271,6 +289,56 @@ def _campaign_root(campaign: Path) -> Path:
     return root
 
 
+# Top-level names a path is checked against, always in this spelling.
+WRITER_NAMES = frozenset(
+    NEVER_COLD_FILES | DISTILL_FORBIDDEN_FILES | ENTITY_OWNER_DIRS | {TRANSACTION_DIR, ARCHIVE_DIR, "snapshots"}
+)
+
+
+def _one_file(first: Path, second: Path) -> bool:
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False  # one of them does not exist
+
+
+def _own_spelling(folder: Path, part: str, known: frozenset[str]) -> str:
+    """`part` as the writer or the disk spells what it names in `folder`; a name nothing there answers to stays as given.
+
+    Which names open one file is the file system's to say: a rule of our own
+    would take `weiss.md` for `weiß.md`, or one of two notes for the other.
+    Only where it tells case apart, and exactly one name differs in nothing
+    else, is that one meant.
+    """
+
+    if part in known or not folder.is_dir():
+        return part
+    key = _letters(part)
+    names = os.listdir(folder)
+    if (folder / part).exists():
+        alike = [name for name in known if name.lower() == key]
+        others = names if part not in names else []
+        return next((name for name in (*alike, *others) if _one_file(folder / name, folder / part)), part)
+    near = [name for name in names if _letters(name) == key]
+    return near[0] if len(near) == 1 else part
+
+
+def _spelling_on_disk(root: Path, pure: PurePosixPath) -> PurePosixPath:
+    """The path in the one spelling the writer knows or the campaign already uses.
+
+    Windows and macOS open `Player_Ties.md` and `player_ties.md` as one file.
+    Kept apart here, they would be two candidates for it, and one edit would
+    be lost without a word.
+    """
+
+    folder = root
+    parts: list[str] = []
+    for part in pure.parts:
+        parts.append(_own_spelling(folder, part, frozenset() if parts else WRITER_NAMES))
+        folder = folder / parts[-1]
+    return PurePosixPath(*parts)
+
+
 def _relative_path(root: Path, value: Any, label: str) -> tuple[str, Path]:
     text = _one_line(value, label, maximum=400)
     if "\\" in text or "\x00" in text:
@@ -280,6 +348,7 @@ def _relative_path(root: Path, value: Any, label: str) -> tuple[str, Path]:
         raise RPGStateError("path_forbidden", f"{label} must stay inside the campaign folder")
     if ":" in pure.parts[0]:
         raise RPGStateError("path_forbidden", f"{label} must not contain a drive or URI prefix")
+    pure = _spelling_on_disk(root, pure)
     candidate = (root / Path(*pure.parts)).resolve()
     try:
         candidate.relative_to(root)
@@ -311,20 +380,11 @@ def _cold_path(root: Path, value: Any, label: str) -> str:
     return relative
 
 
-def _yaml_scalar(value: str) -> str:
-    text = value.strip()
-    if " #" in text:
-        text = text.split(" #", 1)[0].rstrip()
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in {'"', "'"}:
-        text = text[1:-1]
-    return text
-
-
 def _top_scalar(text: str, key: str) -> str:
     matches = list(re.finditer(rf"(?m)^{re.escape(key)}:[ \t]*(.*?)[ \t]*$", text))
     if len(matches) != 1:
         raise RPGStateError("campaign_invalid", f"expected exactly one top-level {key} field")
-    return _yaml_scalar(matches[0].group(1))
+    return plain_yaml.scalar(matches[0].group(1))
 
 
 def _block_lines(text: str, parent: str) -> tuple[list[str], int, int]:
@@ -354,58 +414,29 @@ def _nested_scalar(text: str, parent: str, key: str) -> str:
     for line in lines[start:end]:
         match = pattern.match(line)
         if match:
-            matches.append(_yaml_scalar(match.group(1)))
+            matches.append(plain_yaml.scalar(match.group(1)))
     if len(matches) != 1:
         raise RPGStateError("campaign_invalid", f"expected exactly one {parent}.{key} field")
     return matches[0]
 
 
-def _parse_list_scalar(value: str) -> list[str]:
-    value = value.strip()
-    if value == "[]":
-        return []
-    if not (value.startswith("[") and value.endswith("]")):
-        raise RPGStateError("campaign_invalid", "pending_cold_targets inline value must be a list")
-    try:
-        decoded = json.loads(value)
-    except json.JSONDecodeError:
-        decoded = [item.strip().strip("'\"") for item in value[1:-1].split(",") if item.strip()]
-    if not isinstance(decoded, list) or any(not isinstance(item, str) or not item.strip() for item in decoded):
-        raise RPGStateError("campaign_invalid", "pending_cold_targets must contain non-empty strings")
-    return [item.strip() for item in decoded]
+def _pending_line(text: str, category: str) -> tuple[list[str], int]:
+    lines, start, end = _block_lines(text, "persistence")
+    found = [index for index in range(start, end) if lines[index].lstrip().startswith("pending_cold_targets:")]
+    if len(found) != 1:
+        raise RPGStateError(category, "expected exactly one persistence.pending_cold_targets field")
+    return lines, found[0]
 
 
 def _pending_targets(text: str) -> list[str]:
-    lines, start, end = _block_lines(text, "persistence")
-    key_index = -1
-    inline = ""
-    pattern = re.compile(r"^\s+pending_cold_targets:\s*(.*?)\s*(?:\r?\n)?$")
-    for index in range(start, end):
-        match = pattern.match(lines[index])
-        if match:
-            if key_index != -1:
-                raise RPGStateError("campaign_invalid", "duplicate persistence.pending_cold_targets field")
-            key_index = index
-            inline = match.group(1).strip()
-    if key_index == -1:
-        raise RPGStateError("campaign_invalid", "missing persistence.pending_cold_targets field")
-    if inline:
-        return _parse_list_scalar(inline)
-    values: list[str] = []
-    item_pattern = re.compile(r"^\s{4,}-\s+(.*?)\s*(?:\r?\n)?$")
-    for index in range(key_index + 1, end):
-        line = lines[index]
-        if line.strip() and len(line) - len(line.lstrip(" ")) <= 2:
-            break
-        match = item_pattern.match(line)
-        if match:
-            value = _yaml_scalar(match.group(1))
-            if not value:
-                raise RPGStateError("campaign_invalid", "pending_cold_targets contains an empty item")
-            values.append(value)
-        elif line.strip() and not line.lstrip().startswith("#"):
-            raise RPGStateError("campaign_invalid", "pending_cold_targets has invalid YAML list content")
-    return values
+    lines, index = _pending_line(text, "campaign_invalid")
+    try:
+        targets = [item.strip() for item in owner_ops._read_list(lines, index, "persistence.pending_cold_targets")]
+    except owner_ops.OwnerOpError as exc:
+        raise RPGStateError("campaign_invalid", str(exc)) from exc
+    if "" in targets:
+        raise RPGStateError("campaign_invalid", "pending_cold_targets contains an empty item")
+    return targets
 
 
 def _state_meta(text: str) -> dict[str, Any]:
@@ -458,34 +489,8 @@ def _replace_nested_scalar(text: str, parent: str, key: str, value: int) -> str:
 
 
 def _replace_pending_targets(text: str, targets: list[str]) -> str:
-    lines, start, end = _block_lines(text, "persistence")
-    matching = [
-        index
-        for index in range(start, end)
-        if re.match(r"^\s+pending_cold_targets:\s*", lines[index])
-    ]
-    if len(matching) != 1:
-        raise RPGStateError("candidate_invalid", "cannot update unique persistence.pending_cold_targets")
-    key_index = matching[0]
-    remove_end = key_index + 1
-    while remove_end < end:
-        line = lines[remove_end]
-        if not line.strip():
-            break
-        indent = len(line) - len(line.lstrip(" "))
-        if indent <= 2:
-            break
-        remove_end += 1
-    newline = "\r\n" if lines[key_index].endswith("\r\n") else "\n"
-    indent_text = lines[key_index][: len(lines[key_index]) - len(lines[key_index].lstrip(" \t"))]
-    if not targets:
-        replacement = [f"{indent_text}pending_cold_targets: []{newline}"]
-    else:
-        replacement = [f"{indent_text}pending_cold_targets:{newline}"]
-        replacement.extend(
-            f"{indent_text}  - {json.dumps(target, ensure_ascii=False)}{newline}" for target in targets
-        )
-    lines[key_index:remove_end] = replacement
+    lines, index = _pending_line(text, "candidate_invalid")
+    owner_ops.put_list(lines, index, targets)
     return "".join(lines)
 
 
@@ -819,10 +824,11 @@ def _known_names(root: Path, *, exclude: str, own_title: str) -> list[str]:
 
     names = _entity_titles(root, exclude=exclude)
     ledger = repog_runtime.read_text(root / "creation_ledger.md")
-    names.extend(match.group(1).strip() for match in re.finditer(r"(?m)^-\s+([^|\n]+?)\s*\|", ledger))
+    # Ledger lines are written as "- `Name | type | ...`"; the backtick is not part of the name.
+    names.extend(match.group(1).strip() for match in re.finditer(r"(?m)^-\s+`?([^|`\n]+?)\s*\|", ledger))
     names.extend(_table_names(repog_runtime.read_text(root / "active_cast.md"), (0,)))
     names.extend(_table_names(repog_runtime.read_text(root / "relationship_map.md"), (0, 2)))
-    header_words = {"npc", "from", "to", "name", "example npc", "-", "—"}
+    header_words = {"npc", "from", "to", "name", "example npc", "example name", "-", "—"}
     seen: set[str] = set()
     unique: list[str] = []
     for name in names:
@@ -873,6 +879,10 @@ def _note_findings(root: Path, relative: str, text: str) -> list[dict[str, str]]
         folder = Path(temporary) / "characters"
         folder.mkdir()
         (folder / PurePosixPath(relative).name).write_bytes(text.encode("utf-8"))
+        # The campaign's declared stat axes live in rules.md; without it the scratch
+        # check expects the default eight and warns on every note of a smaller set.
+        if (root / "rules.md").is_file():
+            (Path(temporary) / "rules.md").write_bytes((root / "rules.md").read_bytes())
         checker._check_character_notes(
             Path(temporary),
             level_band,
@@ -1378,29 +1388,113 @@ def _fold_now(relative: str, text: str) -> tuple[str, list[dict[str, str]]]:
     return folded, warnings
 
 
+def _stamp_frame(root: Path, state_text: str, candidates: dict[str, bytes], revision: int) -> None:
+    """Note the revision a commit set the scene-frame fields, so a frame left behind can be told apart."""
+
+    raw = candidates.get("current_state.yaml")
+    if raw is None:
+        return
+    try:
+        if card_refresh.frame_changed(state_text, raw.decode("utf-8")):
+            card_refresh.record_frame(root, revision)
+    except OSError:  # the stamp is advisory; the commit stands
+        pass
+
+
+def _fiction_when(root: Path, candidates: dict[str, bytes]) -> str:
+    """The in-fiction time this commit leaves, for the `until` lines of card history."""
+
+    raw = candidates.get("current_state.yaml")
+    text = raw.decode("utf-8") if raw is not None else repog_runtime.read_text(root / "current_state.yaml")
+    return repog_runtime._nested_scalar(text, "fictional_time", "phase")
+
+
+def _parse_card_refresh(
+    root: Path, value: Any, candidates: dict[str, bytes], *, distill: bool = False
+) -> set[str]:
+    """The cards this commit declares current: their live sections were rewritten to the present."""
+
+    if value is None:
+        return set()
+    if not isinstance(value, list) or len(value) > MAX_MUTATIONS:
+        raise RPGStateError("input_invalid", f"card_refresh must be an array of at most {MAX_MUTATIONS} note paths")
+    found: set[str] = set()
+    for index, raw in enumerate(value):
+        label = f"card_refresh[{index}]"
+        relative, path = (_distill_path if distill else _owner_path)(root, raw, label)
+        if card_refresh.entity_folder(relative) is None:
+            raise RPGStateError("input_invalid", f"{label} {relative} is not a character, place, or faction note")
+        if relative not in candidates and not path.is_file():
+            raise RPGStateError("input_invalid", f"{label} {relative} does not exist")
+        if relative in found:
+            raise RPGStateError("input_invalid", f"{label} repeats {relative}")
+        found.add(relative)
+    return found
+
+
 def _finish_candidates(
     candidates: dict[str, bytes],
     mutation_paths: set[str],
     *,
     stamp_revision: int,
+    root: Path | None = None,
+    refreshed: set[str] | frozenset[str] = frozenset(),
 ) -> list[dict[str, str]]:
     """Fold and stamp mutated Markdown owners and collect advisory curation warnings.
 
-    An entity note's `## Now` that outgrew its budget gives its oldest dated
-    entries to `## History`. A mutated owner that carries one `As of revision:
-    N` line now reflects this revision, so the writer sets the stamp instead of
-    the GM. Warnings never block a commit; they tell the GM which owner needs
-    curating before it reaches the hard size cap or keeps contradicting itself.
+    A card (character, place, or faction note) keeps every live value this
+    commit replaced in `## History` as an `until rN` line, so an old role,
+    home, or routine is never lost and never passes for the present. Its
+    `## Now` that outgrew its budget gives its oldest dated entries to
+    `## History`, which keeps its newest entries only. A card listed in
+    `refreshed`, or created here, gets `Card refreshed: N`. A mutated owner
+    that carries one `As of revision: N` line now reflects this revision, so
+    the writer sets the stamp instead of the GM. Warnings never block a
+    commit; they tell the GM which owner needs curating before it reaches the
+    hard size cap or keeps contradicting itself.
     """
 
     warnings: list[dict[str, str]] = []
-    for relative in sorted(mutation_paths):
-        if not relative.endswith(".md") or relative not in candidates:
+    when = _fiction_when(root, candidates) if root is not None else ""
+    for relative in sorted(set(mutation_paths) | set(refreshed)):
+        if not relative.endswith(".md"):
             continue
+        if relative not in candidates:
+            if relative not in refreshed or root is None or not (root / relative).is_file():
+                continue
+            candidates[relative] = (root / relative).read_bytes()
         text = candidates[relative].decode("utf-8")
+        folder = card_refresh.entity_folder(relative)
+        on_disk = root / relative if root is not None else None
+        original = on_disk.read_bytes().decode("utf-8") if on_disk is not None and on_disk.is_file() else None
+        if folder is not None and original is not None and original != text:
+            text, kept = card_refresh.supersede(original, text, folder, revision=stamp_revision, when=when)
+            if kept:
+                warnings.append(
+                    {
+                        "rule": "card_history_kept",
+                        "path": relative,
+                        "message": f"{relative}: kept {kept} replaced live value(s) in ## History",
+                    }
+                )
         if PurePosixPath(relative).parts[0] in ENTITY_OWNER_DIRS:
             text, fold_warnings = _fold_now(relative, text)
             warnings.extend(fold_warnings)
+        if folder is not None:
+            text, dropped = card_refresh.trim_history(text)
+            if dropped:
+                warnings.append(
+                    {
+                        "rule": "card_history_trimmed",
+                        "path": relative,
+                        "message": (
+                            f"{relative}: ## History kept its newest {card_refresh.HISTORY_MAX_ENTRIES} entries; "
+                            f"{dropped} older one(s) remain in session_log.md"
+                        ),
+                    }
+                )
+            if relative in refreshed or (root is not None and original is None):
+                text = card_refresh.clear_raised(card_refresh.stamp_refresh(text, stamp_revision))
         text = owner_ops.stamp_revision(text, stamp_revision)
         candidates[relative] = text.encode("utf-8")
         if len(text) > SIZE_WARNING_TEXT:
@@ -1803,6 +1897,10 @@ def _candidate_checker() -> Any:
     return module
 
 
+def _letters(name: str) -> str:
+    return unicodedata.normalize("NFC", name).lower()
+
+
 def _commit_candidates(
     root: Path,
     *,
@@ -1811,6 +1909,16 @@ def _commit_candidates(
     candidates: dict[str, bytes],
     prevalidated: frozenset[str] = frozenset(),
 ) -> None:
+    spellings: dict[str, str] = {}
+    for relative in candidates:
+        other = spellings.setdefault(file_transaction.same_file_key(relative), relative)
+        if other == relative:
+            continue
+        # Two that exist are two files here. So are `weiß.md`, which exists, and `weiss.md`, which does not: only
+        # case and accents are folded everywhere, and `_own_spelling` has merged those that were one.
+        there = [(root / name).exists() for name in (other, relative)]
+        if not all(there) and not (any(there) and _letters(other) != _letters(relative)):
+            raise RPGStateError("input_invalid", f"{other} and {relative} are one file on Windows and macOS")
     # `prevalidated` owners were checked by the caller in a way the one-step
     # owner check cannot express (an act closing and its successor opening).
     checked = {relative: payload for relative, payload in candidates.items() if relative not in prevalidated}
@@ -1865,6 +1973,7 @@ DURABLE_PAYLOAD_FIELDS = {
     "checkpoint",
     "mechanic_operations",
     "void_rolls",
+    "card_refresh",
 }
 CHECKPOINT_PAYLOAD_FIELDS = {"operation_id", "expected_continuity_revision", "mutations", "checkpoint"}
 
@@ -2045,7 +2154,41 @@ def _validate_checkpoint_payload(root: Path, payload: dict[str, Any], *, revisio
     }
 
 
+def _distill_ahead(root: Path, revision: int) -> list[dict[str, str]]:
+    """What the distill that a commit asks for would be refused for, so its first call can answer it.
+
+    These are the gates of `commit-distill` for a distill that changes nothing.
+    The scene capsule says some of it at the start of a turn, but only where a
+    host runs it, and without what this very commit changed. The commit already
+    stands, so a gate that fails here only shortens the list.
+    """
+
+    found: list[dict[str, str]] = []
+    with hook_failures.recorded(root, "distill preview"):
+        if repog_runtime.runtime_settings(root)["boundary_curator"] != "off" and continuity.audit_due(root):
+            line = continuity.due_line(root, revision).removeprefix("[continuity] ")
+            found.append({"path": "", "rule": "continuity_audit_due", "message": line})
+        found.extend(_distill_gate(root, set(), {})[0])
+        found.extend(_content_gate(root, {}))
+        found.extend(_continuity_gate({item["id"]: item for item in continuity.open_findings(root)}, []))
+    return found
+
+
+def _distill_fields(root: Path, revision: int, required: bool, reason: str | None) -> dict[str, Any]:
+    """The part of a commit's result that says whether a full distill comes before the reply, and what it needs."""
+
+    ahead = _distill_ahead(root, revision) if required else []
+    return {
+        "full_distill_required": required,
+        "narration_allowed": not required,
+        "distill_reason": reason,
+        "reply": _reply_note(not required),
+        **({"distill_ahead": ahead} if ahead else {}),
+    }
+
+
 def _idempotent_result(
+    root: Path,
     *,
     operation: str,
     operation_id: str,
@@ -2070,10 +2213,7 @@ def _idempotent_result(
         "durable_turns_since_distill": meta["durable_turns_since_distill"],
         "pending_cold_targets": meta["pending_cold_targets"],
         "checkpoint_committed": checkpoint,
-        "full_distill_required": required,
-        "narration_allowed": not required,
-        "distill_reason": reason,
-        "reply": _reply_note(not required),
+        **_distill_fields(root, meta["revision"], required, reason),
         "changed_files": [],
         "mechanic_results": [],
         "recovered_transactions": recovered,
@@ -2263,6 +2403,7 @@ def commit_durable(
         )
         if prior is not None:
             return _idempotent_result(
+                root,
                 operation=operation,
                 operation_id=parsed["operation_id"],
                 meta=meta,
@@ -2303,7 +2444,10 @@ def commit_durable(
             resulting_continuity_revision=new_revision,
         )
         candidates = dict(parsed["mutations"])
-        warnings = _finish_candidates(candidates, parsed["mutation_paths"], stamp_revision=new_revision)
+        refreshed = _parse_card_refresh(root, payload.get("card_refresh"), candidates)
+        warnings = _finish_candidates(
+            candidates, parsed["mutation_paths"], stamp_revision=new_revision, root=root, refreshed=refreshed
+        )
         warnings.extend(roll_warnings)
         warnings.extend(parsed["notes"])
         warnings.extend(_death_projection(root, candidates, parsed["mutation_paths"]))
@@ -2371,6 +2515,7 @@ def commit_durable(
             candidates=candidates,
             prevalidated=frozenset({"threads.md"}) if act_texts is not None else frozenset(),
         )
+        _stamp_frame(root, state_text, candidates, new_revision)
 
         if consumed_rolls:
             try:
@@ -2405,10 +2550,7 @@ def commit_durable(
             "durable_turns_since_distill": new_meta["durable_turns_since_distill"],
             "pending_cold_targets": pending,
             "checkpoint_committed": parsed["checkpoint"] is not None,
-            "full_distill_required": required,
-            "narration_allowed": not required,
-            "distill_reason": reason,
-            "reply": _reply_note(not required),
+            **_distill_fields(root, new_revision, required, reason),
             "changed_files": sorted(candidates),
             "mechanic_results": mechanic_results,
             "recovered_transactions": recovered,
@@ -2435,6 +2577,7 @@ def commit_checkpoint(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]
         )
         if prior is not None:
             return _idempotent_result(
+                root,
                 operation="commit-checkpoint",
                 operation_id=parsed["operation_id"],
                 meta=meta,
@@ -2478,6 +2621,7 @@ def commit_checkpoint(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]
             payload_hash=payload_hash,
             candidates=candidates,
         )
+        _stamp_frame(root, state_text, candidates, meta["revision"])
         required, reason = _distill_requirement(
             meta["cold_distill_policy"],
             meta["durable_turns_since_distill"],
@@ -2494,10 +2638,7 @@ def commit_checkpoint(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]
             "durable_turns_since_distill": meta["durable_turns_since_distill"],
             "pending_cold_targets": meta["pending_cold_targets"],
             "checkpoint_committed": True,
-            "full_distill_required": required,
-            "narration_allowed": not required,
-            "distill_reason": reason,
-            "reply": _reply_note(not required),
+            **_distill_fields(root, meta["revision"], required, reason),
             "changed_files": sorted(candidates),
             "mechanic_results": [],
             "recovered_transactions": recovered,
@@ -2513,6 +2654,8 @@ DISTILL_PAYLOAD_FIELDS = {
     "mutations",
     "rotate_log",
     "deferred_reconcile",
+    "card_refresh",
+    "continuity",
 }
 
 
@@ -2637,30 +2780,153 @@ def _distill_editable(root: Path, relative: str) -> bool:
 
 
 def _distill_gate(
-    root: Path, mutation_paths: set[str], deferred: dict[str, str]
+    root: Path, mutation_paths: set[str], deferred: dict[str, str], refreshed: set[str] | frozenset[str] = frozenset()
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     """Gated full-check findings this distill leaves unreconciled, and gate warnings.
 
     A finding is reconciled when the distill changes its file or defers that
-    file to the curator. A finding on a file no distill can edit is left to
-    the full check, so the gate can never block every way forward.
+    file to the curator. A card that fell behind the play is reconciled only
+    when this distill lists it in `card_refresh`, or defers it while it is not
+    in the scene. A finding on a file no distill can edit is left to the full
+    check, so the gate can never block every way forward.
     """
 
     try:
-        check = _candidate_checker().check_campaign(root, scope="full")
+        check = _candidate_checker().check_campaign(root, scope="gate")
     except Exception as exc:  # a broken check must not make the distill impossible
         return [], [{"rule": "distill_gate_unavailable", "path": "", "message": f"{type(exc).__name__}: {exc}"}]
     unreconciled: list[dict[str, str]] = []
+    hot: set[str] | None = None
     for item in check.get("findings", []):
         if item.get("rule") not in DISTILL_GATE_RULES or item.get("severity") not in {"error", "warning"}:
             continue
         relative = _finding_path(root, item.get("path"))
-        if not _distill_editable(root, relative) or relative in mutation_paths:
+        if not _distill_editable(root, relative):
+            continue
+        if item["rule"] == REFRESH_GATE_RULE:
+            if relative in refreshed:
+                continue
+            if hot is None:
+                hot = card_refresh.hot_paths(root)
+            if relative in deferred and relative not in hot:
+                continue
+            message = str(item.get("message", ""))
+            if relative in hot:
+                message += " It is in the scene now, so refresh it in this distill; a curator cannot."
+            unreconciled.append({"path": relative, "rule": REFRESH_GATE_RULE, "message": message})
+            continue
+        if relative in mutation_paths:
             continue
         if relative in deferred and item["rule"] not in UNDEFERRABLE_GATE_RULES:
             continue
         unreconciled.append({"path": relative, "rule": str(item["rule"]), "message": str(item.get("message", ""))})
     return unreconciled, []
+
+
+def _candidate_texts(root: Path, candidates: dict[str, bytes]) -> dict[str, str]:
+    """The distill's Markdown candidates as text, so a gate can read the campaign as it would be."""
+
+    return {relative: data.decode("utf-8") for relative, data in candidates.items() if relative.endswith(".md")}
+
+
+def _content_gate(root: Path, candidates: dict[str, bytes]) -> list[dict[str, str]]:
+    """What the campaign would still hold wrong after this distill: table rows behind the play, and a Home
+    or parent place that names two places the place cards keep apart.
+
+    Both are read from the candidates, so a row counts as refreshed once this
+    distill's `set_cells` stamps its Revision, and a place conflict once the
+    card says where it is. Neither can go to the curator: the tables change
+    every few turns, and a one-line field is quicker to fix here.
+    """
+
+    texts = _candidate_texts(root, candidates)
+    found: list[dict[str, str]] = []
+    try:
+        rows = card_refresh.due_rows(root, texts)
+        conflicts = card_refresh.place_conflicts(root, texts)
+    except Exception:  # a broken count must not make the distill impossible
+        return []
+    for row in rows:
+        key = json.dumps(row["key"], ensure_ascii=False)
+        found.append(
+            {
+                "path": row["path"],
+                "rule": ROW_GATE_RULE,
+                "message": (
+                    f"{row['label']} (row revision {row['revision']}): {row['count']} later durable revisions name "
+                    f"it. Bring it to the present with {{\"op\": \"set_cells\", \"key\": {key}, \"cells\": {{...}}}}; "
+                    "a row still true takes any column with its current text, which stamps its Revision"
+                ),
+            }
+        )
+    for conflict in conflicts:
+        (first, first_path, first_region), (second, second_path, second_region) = conflict["places"]
+        found.append(
+            {
+                "path": conflict["path"],
+                "rule": PLACE_GATE_RULE,
+                "message": (
+                    f"{conflict['title']}: {conflict['field']} '{conflict['value']}' names {first} and {second}, but "
+                    f"{first_path} puts {first} in '{first_region}' and {second_path} puts {second} in "
+                    f"'{second_region}'. Place cards own where places are: write the {conflict['field']} they allow"
+                ),
+            }
+        )
+    return found
+
+
+def _continuity_gate(open_findings: dict[str, dict[str, Any]], closures: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The oldest open continuity findings this distill must close and does not."""
+
+    need = continuity.required_closures(len(open_findings))
+    if len(closures) >= need:
+        return []
+    closed = {item["id"] for item in closures}
+    waiting = [item for item in open_findings.values() if item["id"] not in closed][: need - len(closures)]
+    return [
+        {
+            "path": (item["paths"] or [""])[0],
+            "rule": CONTINUITY_GATE_RULE,
+            "message": (
+                f"{item['id']}: {item['issue']} Canon: {item['canonical']} Fix: {item['fix']} Close it with "
+                '"continuity": [{"id": "' + item["id"] + '", "resolution": "fixed" or "not_a_conflict", "reason": "..."}]'
+                " (fixed needs a change to one of its files in this distill)"
+            ),
+        }
+        for item in waiting
+    ]
+
+
+def _promote_cards(root: Path, candidates: dict[str, bytes], *, revision: int) -> list[dict[str, Any]]:
+    """Raise every card whose lifetime count reached its next tier, in the candidates and the ledger.
+
+    The play decides a card's weight: a T1 card that 15 durable revisions wrote
+    or named becomes T2, and at 50 a T2 card becomes T3. The card keeps a
+    `Tier raised:` line, and counts as behind the play, until a later commit
+    lists it in `card_refresh` with what the new tier needs filled in.
+    """
+
+    texts = _candidate_texts(root, candidates)
+    try:
+        cards = card_refresh.load_cards(root, texts)
+        raised = card_refresh.promotions(root, cards)
+    except Exception:  # promotion is bookkeeping: a broken count must not block the distill
+        return []
+    when = _fiction_when(root, candidates)
+    ledger = texts.get("creation_ledger.md")
+    if ledger is None and (root / "creation_ledger.md").is_file():
+        ledger = repog_runtime.read_text(root / "creation_ledger.md")
+    for item in raised:
+        relative = item["path"]
+        text = texts.get(relative) or repog_runtime.read_text(root / relative)
+        folder = card_refresh.entity_folder(relative) or "characters"
+        text = card_refresh.promote_text(text, folder, to=item["to"], count=item["count"], revision=revision, when=when)
+        candidates[relative] = text.encode("utf-8")
+        if ledger is not None:
+            ledger = card_refresh.promote_ledger(ledger, item["title"], relative, item["to"])
+    if raised and ledger is not None:
+        candidates["creation_ledger.md"] = ledger.encode("utf-8")
+    return [{"path": item["path"], "from": f"T{item['from']}", "to": f"T{item['to']}", "count": item["count"]} for item in raised]
 
 
 def _gate_error(unreconciled: list[dict[str, str]]) -> RPGStateError:
@@ -2672,6 +2938,23 @@ def _gate_error(unreconciled: list[dict[str, str]]) -> RPGStateError:
     undeferrable = sorted({item["rule"] for item in unreconciled} & UNDEFERRABLE_GATE_RULES)
     if undeferrable:
         reason += f"; {', '.join(undeferrable)} cannot be deferred"
+    rules = {item["rule"] for item in unreconciled}
+    if REFRESH_GATE_RULE in rules:
+        reason += (
+            f"; a {REFRESH_GATE_RULE} card is reconciled by rewriting its live sections to the present "
+            "(update_fields, replace_section) and listing its path in card_refresh, a card still true needs "
+            "only the listing, and a card in the scene cannot be deferred"
+        )
+    if ROW_GATE_RULE in rules:
+        reason += f"; each {ROW_GATE_RULE} row takes set_cells in this distill (a row still true: any column, same text)"
+    if PLACE_GATE_RULE in rules:
+        reason += f"; a {PLACE_GATE_RULE} is fixed by writing the field the place cards allow"
+    if CONTINUITY_GATE_RULE in rules:
+        reason += f"; close each {CONTINUITY_GATE_RULE} finding in this distill's continuity list"
+    if rules & {ROW_GATE_RULE, PLACE_GATE_RULE, CONTINUITY_GATE_RULE}:
+        reason += "; these cannot be deferred. Details: " + " | ".join(
+            item["message"] for item in unreconciled if item["rule"] in {ROW_GATE_RULE, PLACE_GATE_RULE, CONTINUITY_GATE_RULE}
+        )[:1500]
     return RPGStateError("distill_unreconciled", reason, extra={"unreconciled": unreconciled})
 
 
@@ -2793,6 +3076,18 @@ def _lint_report(root: Path) -> dict[str, Any] | None:
         return None
 
 
+def _full_check(root: Path) -> dict[str, Any]:
+    """The check after a distill. The distill stands by then, so a check that breaks is a finding, not a failure."""
+
+    checker = _candidate_checker()
+    try:
+        return checker.check_campaign(root, scope="full")
+    except Exception as exc:
+        findings: list[dict] = []
+        checker._add(findings, "error", "check_incomplete", f"The full check stopped: {hook_failures.account(exc)}.", root)
+        return {"ok": False, "error_count": 1, "warning_count": 0, "findings": findings}
+
+
 def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
     """Close a full distill in one transaction, without a continuity revision.
 
@@ -2853,10 +3148,26 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
             distill=True,
             notes=notes,
         )
-        unreconciled_findings, warnings = _distill_gate(root, mutation_paths, deferred)
+        refreshed = _parse_card_refresh(root, payload.get("card_refresh"), candidates, distill=True)
+        unreconciled_findings, warnings = _distill_gate(root, mutation_paths, deferred, refreshed)
+        unreconciled_findings.extend(_content_gate(root, candidates))
+        open_findings = {item["id"]: item for item in continuity.open_findings(root)}
+        closures, problem = continuity.parse_resolutions(
+            payload.get("continuity"), open_findings, mutation_paths | refreshed, root
+        )
+        if problem:
+            raise RPGStateError("input_invalid", problem)
+        unreconciled_findings.extend(_continuity_gate(open_findings, closures))
         if unreconciled_findings:
             raise _gate_error(unreconciled_findings)
-        warnings.extend(_finish_candidates(candidates, mutation_paths, stamp_revision=revision))
+        warnings.extend(
+            _finish_candidates(candidates, mutation_paths, stamp_revision=revision, root=root, refreshed=refreshed)
+        )
+        mutation_paths = mutation_paths | refreshed
+        promoted = _promote_cards(root, candidates, revision=revision)
+        mutation_paths = mutation_paths | {item["path"] for item in promoted} | (
+            {"creation_ledger.md"} if "creation_ledger.md" in candidates else set()
+        )
         warnings.extend(notes)
 
         state = _replace_nested_scalar(state_text, "persistence", "last_distilled_revision", revision)
@@ -2879,6 +3190,8 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
                 updated_log,
                 f"### Session Summary Through Revision {revision}\n\n{summary.strip()}",
             )
+        if closures:
+            updated_log = _append_block(updated_log, continuity.rulings_block(closures, revision, open_findings))
         updated_log = _append_block(
             updated_log,
             _distill_marker(
@@ -2895,7 +3208,11 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
     unreconciled = [
         target for target in meta["pending_cold_targets"] if target not in mutation_paths and target not in deferred
     ]
-    check = _candidate_checker().check_campaign(root, scope="full")
+    try:
+        continuity.record_closures(root, closures, revision)
+    except OSError as exc:  # the rulings are in the log; the open list catches up at the next distill
+        warnings.append({"rule": "continuity_closed_unwritten", "path": "", "message": str(exc)})
+    check = _full_check(root)
     findings = [
         {
             "severity": item["severity"],
@@ -2903,7 +3220,7 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
             "message": item["message"],
             "path": _finding_path(root, item.get("path")),
         }
-        for item in check["findings"]
+        for item in sorted(check["findings"], key=lambda item: item["severity"] != "error")  # what stops play comes first
         if item["severity"] in {"error", "warning"}
     ]
     try:
@@ -2926,6 +3243,7 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
         "archived_log": archived_path,
         "unreconciled_targets": unreconciled,
         "curation_due": curation_due,
+        "promoted": promoted,
         "full_check": {
             "ok": check["ok"],
             "error_count": check["error_count"],
@@ -3094,7 +3412,11 @@ def commit_curation(
                         placeholders=owner_ops.PlaceholderContext(meta["revision"]),
                         distill=True,
                     )
-                    file_warnings = _finish_candidates(candidates, paths, stamp_revision=meta["revision"])
+                    # A card the curator rewrote because it fell behind the play is current again.
+                    behind = {item["path"] for item in card_refresh.due_cards(root)}
+                    file_warnings = _finish_candidates(
+                        candidates, paths, stamp_revision=meta["revision"], root=root, refreshed=paths & behind
+                    )
                     files_curated = sorted(paths)
                     updated_log = _append_block(
                         log_text,
@@ -3555,12 +3877,22 @@ def _read_input(args: argparse.Namespace) -> tuple[str, list[dict[str, str]]]:
 def _emit(result: dict[str, Any]) -> None:
     # UTF-8 bytes, not the console code page: Windows pipes default to cp1252,
     # which cannot encode most non-English names and would crash after a commit.
-    sys.stdout.buffer.write((json.dumps(result, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    # Half an emoji, which no UTF-8 holds, goes out as the escape JSON has for it.
+    text = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+    sys.stdout.buffer.write(text.encode("utf-8", "backslashreplace"))
     sys.stdout.flush()
 
 
 def _failure(exc: RPGStateError) -> dict[str, Any]:
     return {"ok": False, "failure_category": exc.category, "failure_reason": str(exc), **exc.extra}
+
+
+def _broken(exc: Exception) -> dict[str, Any]:
+    """The tool's own fault, in the form every other failure has: a bare traceback names no way on."""
+
+    traceback.print_exc()
+    reason = f"{type(exc).__name__}: {exc}. Repeat the same operation unchanged: if it was saved, the answer says so"
+    return {"ok": False, "failure_category": "internal_error", "failure_reason": reason}
 
 
 def _curation_main(args: argparse.Namespace) -> int:
@@ -3574,6 +3906,9 @@ def _curation_main(args: argparse.Namespace) -> int:
     except (OSError, UnicodeError) as exc:
         result = {"ok": False, "failure_category": "io_error", "failure_reason": str(exc)}
         exit_code = 2
+    except Exception as exc:
+        result = _broken(exc)
+        exit_code = 1
     _emit(result)
     return exit_code
 
@@ -3609,6 +3944,9 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, UnicodeError) as exc:
         result = {"ok": False, "failure_category": "io_error", "failure_reason": str(exc)}
         exit_code = 2
+    except Exception as exc:
+        result = _broken(exc)
+        exit_code = 1
     else:
         exit_code = 0
     if input_warnings:

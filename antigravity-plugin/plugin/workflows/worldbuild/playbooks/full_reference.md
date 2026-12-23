@@ -665,7 +665,8 @@ completion unless the Player explicitly proceeds without that draft.
 
 # Schema-V7 RPG Standard / Deep Module Pipeline
 
-The compact `rpg_standard_deep.md` playbook is authoritative. Its order is:
+The compact `rpg_standard_modules.md` (the modules) and `rpg_standard_deep.md`
+(their accounting, packs, and approvals) are authoritative. Their order is:
 
 1. Campaign Promise And Player Fantasy
 2. Research Need And Source Boundary

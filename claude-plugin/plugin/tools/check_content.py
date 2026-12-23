@@ -41,6 +41,7 @@ from typing import Any, Iterable
 
 import check_runtime
 import lang_pack
+import plain_yaml
 from repog_runtime import read_text
 
 try:  # the writer's own `## Now` count, so this check and its fold agree
@@ -700,7 +701,7 @@ def _record_names(campaign: Path) -> list[str]:
     state = _read(campaign / "current_state.yaml")
     player = re.search(r"(?m)^  name:[ \t]*(.+?)[ \t]*$", state)
     if player:
-        names.add(player.group(1).strip().strip("'\""))
+        names.add(plain_yaml.scalar(player.group(1)))
     return [name for name in names if len(name) >= 2]
 
 
@@ -1050,12 +1051,13 @@ def acknowledge(campaign: Path, findings: list[Finding], found: list[tuple[str, 
 
 
 def check_campaign_content(
-    campaign: Path, *, location: str, present_npcs: Iterable[str], numeric: bool = True
+    campaign: Path, *, location: str, present_npcs: Iterable[str], numeric: bool = True, gate: bool = False
 ) -> list[Finding]:
     """Every 0.4.0 content rule for a full check (acknowledgement runs separately).
 
     `numeric` is false when the campaign's resolution grounding is not
-    numeric; the power checks then have no stats to compare.
+    numeric; the power checks then have no stats to compare. `gate` keeps to
+    the rules a full distill is gated on.
     """
 
     global _TEXTS
@@ -1065,11 +1067,13 @@ def check_campaign_content(
     try:
         findings = check_memory(campaign, location=location, present_npcs=list(present_npcs))
         findings += check_now(campaign)
-        findings += check_knowledge(campaign)
+        if not gate:
+            findings += check_knowledge(campaign)
         findings += check_age_rule(campaign)
-        findings += check_records_language(campaign, acknowledgements(campaign))
-        if numeric:
-            findings += check_power(campaign)
+        if not gate:
+            findings += check_records_language(campaign, acknowledgements(campaign))
+            if numeric:
+                findings += check_power(campaign)
     finally:
         _TEXTS = outer
     return findings

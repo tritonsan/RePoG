@@ -39,6 +39,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import plain_yaml
+
 
 DIE_RE = re.compile(r"^\s*(\d{1,2})[dD](\d{1,3})\s*$")
 MAX_DICE = 10
@@ -84,22 +86,11 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip(" "))
 
 
-def _uncomment(text: str) -> str:
-    return re.sub(r"(^|\s)#.*$", "", text).strip()
-
-
-def _scalar(value: str) -> str:
-    value = _uncomment(value)
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
-        value = value[1:-1]
-    return value
-
-
 def _pair(text: str) -> tuple[str, str]:
     match = KEY_VALUE_RE.match(text.strip())
     if match is None:
         raise ResolutionError(f"mechanics.resolution: expected `key: value`, found {text.strip()!r}")
-    return match.group(1), _scalar(match.group(2))
+    return match.group(1), plain_yaml.scalar(match.group(2))
 
 
 def _flow_mapping(text: str) -> dict[str, str]:
@@ -107,7 +98,7 @@ def _flow_mapping(text: str) -> dict[str, str]:
     if not (text.startswith("{") and text.endswith("}")):
         raise ResolutionError(f"mechanics.resolution: expected an inline mapping, found {text!r}")
     mapping: dict[str, str] = {}
-    for part in text[1:-1].split(","):
+    for part in plain_yaml.split_items(text[1:-1]):
         if not part.strip():
             continue
         key, value = _pair(part)
@@ -134,7 +125,7 @@ def _block_items(lines: list[str], start: int, parent_indent: int) -> tuple[list
     index = start
     while index < len(lines):
         line = lines[index]
-        stripped = _uncomment(line)
+        stripped = plain_yaml.strip_comment(line)
         is_item = stripped == "-" or stripped.startswith("- ")
         if _indent(line) < parent_indent or (_indent(line) == parent_indent and not is_item):
             break
@@ -202,7 +193,7 @@ def _resolution_lines(text: str) -> list[str] | None:
             match = RESOLUTION_KEY_RE.match(stripped)
             if match is None or indent != child_indent:
                 continue
-            inline = _uncomment(match.group(2))
+            inline = plain_yaml.strip_comment(match.group(2))
             if inline in {"null", "Null", "NULL", "~"}:
                 return None
             if inline:
@@ -228,7 +219,7 @@ def _parse_block(lines: list[str]) -> dict[str, Any]:
         line = lines[index]
         if _indent(line) != child:
             raise ResolutionError(f"mechanics.resolution: unexpected indentation at {line.strip()!r}")
-        key, value = _pair(_uncomment(line))
+        key, value = _pair(plain_yaml.strip_comment(line))
         if key in raw:
             raise ResolutionError(f"mechanics.resolution: duplicate key {key!r}")
         if key == "bands":

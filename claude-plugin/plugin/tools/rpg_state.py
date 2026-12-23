@@ -24,6 +24,8 @@ import shutil
 import sys
 import tempfile
 import time
+import traceback
+import unicodedata
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
@@ -32,9 +34,11 @@ import card_refresh
 import continuity
 import curation
 import file_transaction
+import hook_failures
 import lang_pack
 import name_check
 import owner_ops
+import plain_yaml
 import repog_runtime
 import roll_dice
 
@@ -285,6 +289,56 @@ def _campaign_root(campaign: Path) -> Path:
     return root
 
 
+# Top-level names a path is checked against, always in this spelling.
+WRITER_NAMES = frozenset(
+    NEVER_COLD_FILES | DISTILL_FORBIDDEN_FILES | ENTITY_OWNER_DIRS | {TRANSACTION_DIR, ARCHIVE_DIR, "snapshots"}
+)
+
+
+def _one_file(first: Path, second: Path) -> bool:
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False  # one of them does not exist
+
+
+def _own_spelling(folder: Path, part: str, known: frozenset[str]) -> str:
+    """`part` as the writer or the disk spells what it names in `folder`; a name nothing there answers to stays as given.
+
+    Which names open one file is the file system's to say: a rule of our own
+    would take `weiss.md` for `weiß.md`, or one of two notes for the other.
+    Only where it tells case apart, and exactly one name differs in nothing
+    else, is that one meant.
+    """
+
+    if part in known or not folder.is_dir():
+        return part
+    key = _letters(part)
+    names = os.listdir(folder)
+    if (folder / part).exists():
+        alike = [name for name in known if name.lower() == key]
+        others = names if part not in names else []
+        return next((name for name in (*alike, *others) if _one_file(folder / name, folder / part)), part)
+    near = [name for name in names if _letters(name) == key]
+    return near[0] if len(near) == 1 else part
+
+
+def _spelling_on_disk(root: Path, pure: PurePosixPath) -> PurePosixPath:
+    """The path in the one spelling the writer knows or the campaign already uses.
+
+    Windows and macOS open `Player_Ties.md` and `player_ties.md` as one file.
+    Kept apart here, they would be two candidates for it, and one edit would
+    be lost without a word.
+    """
+
+    folder = root
+    parts: list[str] = []
+    for part in pure.parts:
+        parts.append(_own_spelling(folder, part, frozenset() if parts else WRITER_NAMES))
+        folder = folder / parts[-1]
+    return PurePosixPath(*parts)
+
+
 def _relative_path(root: Path, value: Any, label: str) -> tuple[str, Path]:
     text = _one_line(value, label, maximum=400)
     if "\\" in text or "\x00" in text:
@@ -294,6 +348,7 @@ def _relative_path(root: Path, value: Any, label: str) -> tuple[str, Path]:
         raise RPGStateError("path_forbidden", f"{label} must stay inside the campaign folder")
     if ":" in pure.parts[0]:
         raise RPGStateError("path_forbidden", f"{label} must not contain a drive or URI prefix")
+    pure = _spelling_on_disk(root, pure)
     candidate = (root / Path(*pure.parts)).resolve()
     try:
         candidate.relative_to(root)
@@ -325,20 +380,11 @@ def _cold_path(root: Path, value: Any, label: str) -> str:
     return relative
 
 
-def _yaml_scalar(value: str) -> str:
-    text = value.strip()
-    if " #" in text:
-        text = text.split(" #", 1)[0].rstrip()
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in {'"', "'"}:
-        text = text[1:-1]
-    return text
-
-
 def _top_scalar(text: str, key: str) -> str:
     matches = list(re.finditer(rf"(?m)^{re.escape(key)}:[ \t]*(.*?)[ \t]*$", text))
     if len(matches) != 1:
         raise RPGStateError("campaign_invalid", f"expected exactly one top-level {key} field")
-    return _yaml_scalar(matches[0].group(1))
+    return plain_yaml.scalar(matches[0].group(1))
 
 
 def _block_lines(text: str, parent: str) -> tuple[list[str], int, int]:
@@ -368,58 +414,29 @@ def _nested_scalar(text: str, parent: str, key: str) -> str:
     for line in lines[start:end]:
         match = pattern.match(line)
         if match:
-            matches.append(_yaml_scalar(match.group(1)))
+            matches.append(plain_yaml.scalar(match.group(1)))
     if len(matches) != 1:
         raise RPGStateError("campaign_invalid", f"expected exactly one {parent}.{key} field")
     return matches[0]
 
 
-def _parse_list_scalar(value: str) -> list[str]:
-    value = value.strip()
-    if value == "[]":
-        return []
-    if not (value.startswith("[") and value.endswith("]")):
-        raise RPGStateError("campaign_invalid", "pending_cold_targets inline value must be a list")
-    try:
-        decoded = json.loads(value)
-    except json.JSONDecodeError:
-        decoded = [item.strip().strip("'\"") for item in value[1:-1].split(",") if item.strip()]
-    if not isinstance(decoded, list) or any(not isinstance(item, str) or not item.strip() for item in decoded):
-        raise RPGStateError("campaign_invalid", "pending_cold_targets must contain non-empty strings")
-    return [item.strip() for item in decoded]
+def _pending_line(text: str, category: str) -> tuple[list[str], int]:
+    lines, start, end = _block_lines(text, "persistence")
+    found = [index for index in range(start, end) if lines[index].lstrip().startswith("pending_cold_targets:")]
+    if len(found) != 1:
+        raise RPGStateError(category, "expected exactly one persistence.pending_cold_targets field")
+    return lines, found[0]
 
 
 def _pending_targets(text: str) -> list[str]:
-    lines, start, end = _block_lines(text, "persistence")
-    key_index = -1
-    inline = ""
-    pattern = re.compile(r"^\s+pending_cold_targets:\s*(.*?)\s*(?:\r?\n)?$")
-    for index in range(start, end):
-        match = pattern.match(lines[index])
-        if match:
-            if key_index != -1:
-                raise RPGStateError("campaign_invalid", "duplicate persistence.pending_cold_targets field")
-            key_index = index
-            inline = match.group(1).strip()
-    if key_index == -1:
-        raise RPGStateError("campaign_invalid", "missing persistence.pending_cold_targets field")
-    if inline:
-        return _parse_list_scalar(inline)
-    values: list[str] = []
-    item_pattern = re.compile(r"^\s{4,}-\s+(.*?)\s*(?:\r?\n)?$")
-    for index in range(key_index + 1, end):
-        line = lines[index]
-        if line.strip() and len(line) - len(line.lstrip(" ")) <= 2:
-            break
-        match = item_pattern.match(line)
-        if match:
-            value = _yaml_scalar(match.group(1))
-            if not value:
-                raise RPGStateError("campaign_invalid", "pending_cold_targets contains an empty item")
-            values.append(value)
-        elif line.strip() and not line.lstrip().startswith("#"):
-            raise RPGStateError("campaign_invalid", "pending_cold_targets has invalid YAML list content")
-    return values
+    lines, index = _pending_line(text, "campaign_invalid")
+    try:
+        targets = [item.strip() for item in owner_ops._read_list(lines, index, "persistence.pending_cold_targets")]
+    except owner_ops.OwnerOpError as exc:
+        raise RPGStateError("campaign_invalid", str(exc)) from exc
+    if "" in targets:
+        raise RPGStateError("campaign_invalid", "pending_cold_targets contains an empty item")
+    return targets
 
 
 def _state_meta(text: str) -> dict[str, Any]:
@@ -472,34 +489,8 @@ def _replace_nested_scalar(text: str, parent: str, key: str, value: int) -> str:
 
 
 def _replace_pending_targets(text: str, targets: list[str]) -> str:
-    lines, start, end = _block_lines(text, "persistence")
-    matching = [
-        index
-        for index in range(start, end)
-        if re.match(r"^\s+pending_cold_targets:\s*", lines[index])
-    ]
-    if len(matching) != 1:
-        raise RPGStateError("candidate_invalid", "cannot update unique persistence.pending_cold_targets")
-    key_index = matching[0]
-    remove_end = key_index + 1
-    while remove_end < end:
-        line = lines[remove_end]
-        if not line.strip():
-            break
-        indent = len(line) - len(line.lstrip(" "))
-        if indent <= 2:
-            break
-        remove_end += 1
-    newline = "\r\n" if lines[key_index].endswith("\r\n") else "\n"
-    indent_text = lines[key_index][: len(lines[key_index]) - len(lines[key_index].lstrip(" \t"))]
-    if not targets:
-        replacement = [f"{indent_text}pending_cold_targets: []{newline}"]
-    else:
-        replacement = [f"{indent_text}pending_cold_targets:{newline}"]
-        replacement.extend(
-            f"{indent_text}  - {json.dumps(target, ensure_ascii=False)}{newline}" for target in targets
-        )
-    lines[key_index:remove_end] = replacement
+    lines, index = _pending_line(text, "candidate_invalid")
+    owner_ops.put_list(lines, index, targets)
     return "".join(lines)
 
 
@@ -1906,6 +1897,10 @@ def _candidate_checker() -> Any:
     return module
 
 
+def _letters(name: str) -> str:
+    return unicodedata.normalize("NFC", name).lower()
+
+
 def _commit_candidates(
     root: Path,
     *,
@@ -1914,6 +1909,16 @@ def _commit_candidates(
     candidates: dict[str, bytes],
     prevalidated: frozenset[str] = frozenset(),
 ) -> None:
+    spellings: dict[str, str] = {}
+    for relative in candidates:
+        other = spellings.setdefault(file_transaction.same_file_key(relative), relative)
+        if other == relative:
+            continue
+        # Two that exist are two files here. So are `weiß.md`, which exists, and `weiss.md`, which does not: only
+        # case and accents are folded everywhere, and `_own_spelling` has merged those that were one.
+        there = [(root / name).exists() for name in (other, relative)]
+        if not all(there) and not (any(there) and _letters(other) != _letters(relative)):
+            raise RPGStateError("input_invalid", f"{other} and {relative} are one file on Windows and macOS")
     # `prevalidated` owners were checked by the caller in a way the one-step
     # owner check cannot express (an act closing and its successor opening).
     checked = {relative: payload for relative, payload in candidates.items() if relative not in prevalidated}
@@ -2149,7 +2154,41 @@ def _validate_checkpoint_payload(root: Path, payload: dict[str, Any], *, revisio
     }
 
 
+def _distill_ahead(root: Path, revision: int) -> list[dict[str, str]]:
+    """What the distill that a commit asks for would be refused for, so its first call can answer it.
+
+    These are the gates of `commit-distill` for a distill that changes nothing.
+    The scene capsule says some of it at the start of a turn, but only where a
+    host runs it, and without what this very commit changed. The commit already
+    stands, so a gate that fails here only shortens the list.
+    """
+
+    found: list[dict[str, str]] = []
+    with hook_failures.recorded(root, "distill preview"):
+        if repog_runtime.runtime_settings(root)["boundary_curator"] != "off" and continuity.audit_due(root):
+            line = continuity.due_line(root, revision).removeprefix("[continuity] ")
+            found.append({"path": "", "rule": "continuity_audit_due", "message": line})
+        found.extend(_distill_gate(root, set(), {})[0])
+        found.extend(_content_gate(root, {}))
+        found.extend(_continuity_gate({item["id"]: item for item in continuity.open_findings(root)}, []))
+    return found
+
+
+def _distill_fields(root: Path, revision: int, required: bool, reason: str | None) -> dict[str, Any]:
+    """The part of a commit's result that says whether a full distill comes before the reply, and what it needs."""
+
+    ahead = _distill_ahead(root, revision) if required else []
+    return {
+        "full_distill_required": required,
+        "narration_allowed": not required,
+        "distill_reason": reason,
+        "reply": _reply_note(not required),
+        **({"distill_ahead": ahead} if ahead else {}),
+    }
+
+
 def _idempotent_result(
+    root: Path,
     *,
     operation: str,
     operation_id: str,
@@ -2174,10 +2213,7 @@ def _idempotent_result(
         "durable_turns_since_distill": meta["durable_turns_since_distill"],
         "pending_cold_targets": meta["pending_cold_targets"],
         "checkpoint_committed": checkpoint,
-        "full_distill_required": required,
-        "narration_allowed": not required,
-        "distill_reason": reason,
-        "reply": _reply_note(not required),
+        **_distill_fields(root, meta["revision"], required, reason),
         "changed_files": [],
         "mechanic_results": [],
         "recovered_transactions": recovered,
@@ -2367,6 +2403,7 @@ def commit_durable(
         )
         if prior is not None:
             return _idempotent_result(
+                root,
                 operation=operation,
                 operation_id=parsed["operation_id"],
                 meta=meta,
@@ -2513,10 +2550,7 @@ def commit_durable(
             "durable_turns_since_distill": new_meta["durable_turns_since_distill"],
             "pending_cold_targets": pending,
             "checkpoint_committed": parsed["checkpoint"] is not None,
-            "full_distill_required": required,
-            "narration_allowed": not required,
-            "distill_reason": reason,
-            "reply": _reply_note(not required),
+            **_distill_fields(root, new_revision, required, reason),
             "changed_files": sorted(candidates),
             "mechanic_results": mechanic_results,
             "recovered_transactions": recovered,
@@ -2543,6 +2577,7 @@ def commit_checkpoint(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]
         )
         if prior is not None:
             return _idempotent_result(
+                root,
                 operation="commit-checkpoint",
                 operation_id=parsed["operation_id"],
                 meta=meta,
@@ -2603,10 +2638,7 @@ def commit_checkpoint(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]
             "durable_turns_since_distill": meta["durable_turns_since_distill"],
             "pending_cold_targets": meta["pending_cold_targets"],
             "checkpoint_committed": True,
-            "full_distill_required": required,
-            "narration_allowed": not required,
-            "distill_reason": reason,
-            "reply": _reply_note(not required),
+            **_distill_fields(root, meta["revision"], required, reason),
             "changed_files": sorted(candidates),
             "mechanic_results": [],
             "recovered_transactions": recovered,
@@ -2760,7 +2792,7 @@ def _distill_gate(
     """
 
     try:
-        check = _candidate_checker().check_campaign(root, scope="full")
+        check = _candidate_checker().check_campaign(root, scope="gate")
     except Exception as exc:  # a broken check must not make the distill impossible
         return [], [{"rule": "distill_gate_unavailable", "path": "", "message": f"{type(exc).__name__}: {exc}"}]
     unreconciled: list[dict[str, str]] = []
@@ -3044,6 +3076,18 @@ def _lint_report(root: Path) -> dict[str, Any] | None:
         return None
 
 
+def _full_check(root: Path) -> dict[str, Any]:
+    """The check after a distill. The distill stands by then, so a check that breaks is a finding, not a failure."""
+
+    checker = _candidate_checker()
+    try:
+        return checker.check_campaign(root, scope="full")
+    except Exception as exc:
+        findings: list[dict] = []
+        checker._add(findings, "error", "check_incomplete", f"The full check stopped: {hook_failures.account(exc)}.", root)
+        return {"ok": False, "error_count": 1, "warning_count": 0, "findings": findings}
+
+
 def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
     """Close a full distill in one transaction, without a continuity revision.
 
@@ -3168,7 +3212,7 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
         continuity.record_closures(root, closures, revision)
     except OSError as exc:  # the rulings are in the log; the open list catches up at the next distill
         warnings.append({"rule": "continuity_closed_unwritten", "path": "", "message": str(exc)})
-    check = _candidate_checker().check_campaign(root, scope="full")
+    check = _full_check(root)
     findings = [
         {
             "severity": item["severity"],
@@ -3176,7 +3220,7 @@ def commit_distill(campaign: Path, payload: dict[str, Any]) -> dict[str, Any]:
             "message": item["message"],
             "path": _finding_path(root, item.get("path")),
         }
-        for item in check["findings"]
+        for item in sorted(check["findings"], key=lambda item: item["severity"] != "error")  # what stops play comes first
         if item["severity"] in {"error", "warning"}
     ]
     try:
@@ -3833,12 +3877,22 @@ def _read_input(args: argparse.Namespace) -> tuple[str, list[dict[str, str]]]:
 def _emit(result: dict[str, Any]) -> None:
     # UTF-8 bytes, not the console code page: Windows pipes default to cp1252,
     # which cannot encode most non-English names and would crash after a commit.
-    sys.stdout.buffer.write((json.dumps(result, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    # Half an emoji, which no UTF-8 holds, goes out as the escape JSON has for it.
+    text = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+    sys.stdout.buffer.write(text.encode("utf-8", "backslashreplace"))
     sys.stdout.flush()
 
 
 def _failure(exc: RPGStateError) -> dict[str, Any]:
     return {"ok": False, "failure_category": exc.category, "failure_reason": str(exc), **exc.extra}
+
+
+def _broken(exc: Exception) -> dict[str, Any]:
+    """The tool's own fault, in the form every other failure has: a bare traceback names no way on."""
+
+    traceback.print_exc()
+    reason = f"{type(exc).__name__}: {exc}. Repeat the same operation unchanged: if it was saved, the answer says so"
+    return {"ok": False, "failure_category": "internal_error", "failure_reason": reason}
 
 
 def _curation_main(args: argparse.Namespace) -> int:
@@ -3852,6 +3906,9 @@ def _curation_main(args: argparse.Namespace) -> int:
     except (OSError, UnicodeError) as exc:
         result = {"ok": False, "failure_category": "io_error", "failure_reason": str(exc)}
         exit_code = 2
+    except Exception as exc:
+        result = _broken(exc)
+        exit_code = 1
     _emit(result)
     return exit_code
 
@@ -3887,6 +3944,9 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, UnicodeError) as exc:
         result = {"ok": False, "failure_category": "io_error", "failure_reason": str(exc)}
         exit_code = 2
+    except Exception as exc:
+        result = _broken(exc)
+        exit_code = 1
     else:
         exit_code = 0
     if input_warnings:
