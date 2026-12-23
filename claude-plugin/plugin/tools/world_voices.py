@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import plain_yaml
 from file_transaction import FileTransactionError, assert_readable, campaign_lock, commit_files, recover
 
 from check_world_voices import (
@@ -478,13 +479,10 @@ def _profile_world_voices(root: Path) -> dict[str, str]:
     path = root / "play_profile.yaml"
     if not path.is_file():
         return {"mode": "off", "approval_policy": "review_each", "dashboard_policy": "off"}
-    text = path.read_text(encoding="utf-8")
-    block = re.search(r"(?ms)^world_voices:\s*$\n(?P<body>(?:^[ \t]+.*(?:\n|\Z))*)", text)
-    if block is None:
-        return {"mode": "off", "approval_policy": "review_each", "dashboard_policy": "off"}
+    body = plain_yaml.block(path.read_text(encoding="utf-8"), "world_voices")
     values: dict[str, str] = {}
     for key in ("mode", "approval_policy", "dashboard_policy"):
-        match = re.search(rf"(?m)^\s+{key}:\s*[\"']?([a-z_]+)", block.group("body"))
+        match = re.search(rf"(?m)^\s+{key}:\s*[\"']?([a-z_]+)", body)
         values[key] = match.group(1) if match else ("review_each" if key == "approval_policy" else "off")
     return values
 

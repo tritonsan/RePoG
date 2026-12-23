@@ -9,9 +9,10 @@ import json
 import math
 import re
 import sys
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 
+import plain_yaml
 from file_transaction import FileTransactionError, is_applied_validation_journal
 
 
@@ -120,7 +121,7 @@ def _declared_stat_axes(campaign_path: Path) -> list[str]:
     if not path.is_file():
         return []
     try:
-        text = path.read_text(encoding="utf-8")
+        text = _text_of(path)
     except OSError:
         return []
     match = DECLARED_AXES_RE.search(text)
@@ -377,13 +378,24 @@ def _add(findings: list[dict], severity: str, rule: str, message: str, path: Pat
 def _read(path: Path, findings: list[dict]) -> str:
     try:
         return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        if not any(item["rule"] == "file_not_utf8" and item["path"] == str(path) for item in findings):
+            message = f"Not UTF-8 text at byte {exc.start}. The helpers cannot read it: save the file as UTF-8."
+            _add(findings, "error", "file_not_utf8", message, path)
+        return _text_of(path)
     except OSError as exc:
         _add(findings, "error", "read_failed", str(exc), path)
         return ""
 
 
+def _text_of(path: Path) -> str:
+    """The text of a file whose bad bytes, if any, `_read` reports."""
+
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
 def _clean_scalar(value: str) -> str:
-    return value.strip().strip("'\"`")
+    return plain_yaml.bare(value)
 
 
 def _normalize_validation_policy(
@@ -404,12 +416,7 @@ def _normalize_validation_policy(
 
 
 def _yaml_list(value: str) -> list[str]:
-    value = value.strip()
-    if value == "[]" or not value:
-        return []
-    if not (value.startswith("[") and value.endswith("]")):
-        return []
-    return [_clean_scalar(item) for item in value[1:-1].split(",") if _clean_scalar(item)]
+    return plain_yaml.inline_list(value) or []
 
 
 STATUS_BLOCK_HEADINGS = (
@@ -1643,7 +1650,7 @@ def _check_play_profile(
     if required and (set(modules) - {"dice_resolution"} or stateful_tracking):
         try:
             enabled = json.loads(mechanics_path.read_text(encoding="utf-8")).get("enabled") is True
-        except (OSError, json.JSONDecodeError, AttributeError):
+        except (OSError, ValueError, AttributeError):
             enabled = False
         if not enabled:
             _add(findings, "error", "mechanics_state_disabled", "Approved stateful modules or tracking settings require mechanics_state enabled.", mechanics_path)
@@ -1763,7 +1770,7 @@ def _ready_snapshot_identity(
         companion_state_path = campaign_path / "companion_state.json"
         try:
             companion_state = json.loads(companion_state_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             companion_state = {}
         if isinstance(companion_state, dict):
             value = companion_state.get("continuity_revision")
@@ -1833,7 +1840,7 @@ def _check_ready_snapshot(
     for manifest_path in manifests:
         try:
             data = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             _add(findings, "error", "snapshot_manifest_unreadable", str(exc), manifest_path)
             continue
         if not isinstance(data, dict):
@@ -2075,7 +2082,7 @@ def _check_opening_coherence(
     raw_npcs = _markdown_field(text, "Present NPCs")
     if not raw_npcs:
         return
-    opening_npcs = _parse_inline_list(raw_npcs) if raw_npcs.startswith("[") else [
+    opening_npcs = plain_yaml.inline_list(raw_npcs) or [] if raw_npcs.startswith("[") else [
         _clean_scalar(value) for value in raw_npcs.split(",") if _clean_scalar(value)
     ]
     for npc in opening_npcs:
@@ -2144,7 +2151,7 @@ def _check_visual_state(campaign_path: Path, findings: list[dict]) -> None:
         return
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         _add(findings, "error", "visual_state_invalid", str(exc), path)
         return
     if not isinstance(data, dict) or data.get("schema_version") != 1:
@@ -2421,26 +2428,12 @@ def _top_level_values(yaml_text: str) -> dict[str, str]:
             continue
         match = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*):\s*(.*)$", line)
         if match:
-            values[match.group(1)] = match.group(2).strip()
+            values[match.group(1)] = plain_yaml.strip_comment(match.group(2))
     return values
 
 
 def _block(yaml_text: str, key: str) -> str:
-    lines = yaml_text.splitlines()
-    start: int | None = None
-    for index, line in enumerate(lines):
-        if re.match(rf"^{re.escape(key)}:\s*$", line):
-            start = index + 1
-            break
-    if start is None:
-        return ""
-
-    block_lines: list[str] = []
-    for line in lines[start:]:
-        if line and not line.startswith(" ") and re.match(r"^[A-Za-z_][A-Za-z0-9_-]*:", line):
-            break
-        block_lines.append(line)
-    return "\n".join(block_lines)
+    return plain_yaml.block(yaml_text, key)
 
 
 def _nested_values(block_text: str) -> dict[str, str]:
@@ -2448,104 +2441,31 @@ def _nested_values(block_text: str) -> dict[str, str]:
     for line in block_text.splitlines():
         match = re.match(r"^\s{2}([A-Za-z_][A-Za-z0-9_-]*):\s*(.*)$", line)
         if match:
-            values[match.group(1)] = match.group(2).strip()
+            values[match.group(1)] = plain_yaml.strip_comment(match.group(2))
     return values
 
 
 def _nested_mapping(block_text: str, key: str) -> dict[str, str]:
     values: dict[str, str] = {}
-    lines = block_text.splitlines()
-    start: int | None = None
-    for index, line in enumerate(lines):
-        if re.match(rf"^\s{{2}}{re.escape(key)}:\s*$", line):
-            start = index + 1
-            break
-    if start is None:
-        return values
-
-    for line in lines[start:]:
-        if line and re.match(r"^\s{2}\S", line):
-            break
-        match = re.match(r"^\s{4}([^:]+):\s*(.*?)\s*$", line)
+    for line in _child_block(block_text, key).splitlines():
+        match = re.match(r"^\s{4}\s*([^\s#:][^:]*):\s*(.*?)\s*$", line)
         if match:
-            values[match.group(1).strip()] = _clean_scalar(match.group(2))
+            values[match.group(1).strip()] = plain_yaml.scalar(match.group(2))
     return values
 
 
-def _parse_inline_list(value: str) -> list[str]:
-    value = value.strip()
-    if not value or value == "[]":
-        return []
-    if not (value.startswith("[") and value.endswith("]")):
-        return []
-    inner = value[1:-1].strip()
-    if not inner:
-        return []
-    items = []
-    for item in inner.split(","):
-        cleaned = item.strip().strip("'\"")
-        if cleaned:
-            items.append(cleaned)
-    return items
-
-
 def _parse_block_list(yaml_text: str, key: str) -> list[str]:
-    lines = yaml_text.splitlines()
-    for index, line in enumerate(lines):
-        if re.match(rf"^{re.escape(key)}:\s*$", line):
-            items: list[str] = []
-            for child in lines[index + 1 :]:
-                if child and not child.startswith(" "):
-                    break
-                match = re.match(r"^\s*-\s+(.+?)\s*$", child)
-                if match:
-                    items.append(match.group(1).strip().strip("'\""))
-            return items
-
-        inline = re.match(rf"^{re.escape(key)}:\s*(\[.*\])\s*$", line)
-        if inline:
-            return _parse_inline_list(inline.group(1))
-    return []
+    return _list_at_indent(yaml_text, key, indent=0)
 
 
 def _parse_nested_block_list(yaml_text: str, parent: str, key: str) -> list[str]:
-    block = _block(yaml_text, parent)
-    lines = block.splitlines()
-    for index, line in enumerate(lines):
-        inline = re.match(rf"^\s{{2}}{re.escape(key)}:\s*(\[.*\])\s*$", line)
-        if inline:
-            return _parse_inline_list(inline.group(1))
-        if not re.match(rf"^\s{{2}}{re.escape(key)}:\s*$", line):
-            continue
-        items: list[str] = []
-        for child in lines[index + 1 :]:
-            if child and re.match(r"^\s{2}\S", child):
-                break
-            match = re.match(r"^\s{4}-\s+(.+?)\s*$", child)
-            if match:
-                items.append(_clean_scalar(match.group(1)))
-        return items
-    return []
+    return _list_at_indent(_block(yaml_text, parent), key, indent=2)
 
 
 def _child_block(block_text: str, key: str, *, indent: int = 2) -> str:
     """Return one direct YAML-like mapping child without requiring PyYAML."""
 
-    lines = block_text.splitlines()
-    start: int | None = None
-    prefix = " " * indent
-    for index, line in enumerate(lines):
-        if re.match(rf"^{re.escape(prefix)}{re.escape(key)}:\s*$", line):
-            start = index + 1
-            break
-    if start is None:
-        return ""
-    children: list[str] = []
-    for line in lines[start:]:
-        if line.strip() and len(line) - len(line.lstrip(" ")) <= indent:
-            break
-        children.append(line)
-    return "\n".join(children)
+    return plain_yaml.block(block_text, key, indent)
 
 
 def _values_at_indent(block_text: str, *, indent: int) -> dict[str, str]:
@@ -2557,29 +2477,12 @@ def _values_at_indent(block_text: str, *, indent: int) -> dict[str, str]:
             line,
         )
         if match:
-            values[match.group(1)] = match.group(2).strip()
+            values[match.group(1)] = plain_yaml.strip_comment(match.group(2))
     return values
 
 
 def _list_at_indent(block_text: str, key: str, *, indent: int) -> list[str]:
-    lines = block_text.splitlines()
-    prefix = " " * indent
-    for index, line in enumerate(lines):
-        inline = re.match(rf"^{re.escape(prefix)}{re.escape(key)}:\s*(\[.*\])\s*$", line)
-        if inline:
-            return _parse_inline_list(inline.group(1))
-        if not re.match(rf"^{re.escape(prefix)}{re.escape(key)}:\s*$", line):
-            continue
-        items: list[str] = []
-        for child in lines[index + 1 :]:
-            child_indent = len(child) - len(child.lstrip(" "))
-            if child.strip() and child_indent <= indent:
-                break
-            match = re.match(rf"^\s{{{indent + 2}}}-\s*(.*?)\s*$", child)
-            if match:
-                items.append(_clean_scalar(match.group(1)))
-        return items
-    return []
+    return plain_yaml.list_of(block_text, key, indent)
 
 
 def _boolean(value: str) -> bool | None:
@@ -2634,7 +2537,7 @@ def _check_semantic_parallelism(
     lines = text.splitlines()
     performance_ranges: list[tuple[int, int]] = []
     for index, line in enumerate(lines):
-        if not re.match(r"^performance:\s*$", line):
+        if not plain_yaml.heads(line, "performance"):
             continue
         end = len(lines)
         for candidate in range(index + 1, len(lines)):
@@ -2772,7 +2675,7 @@ def _check_style_state_activity(campaign_path: Path, *, revision: int, findings:
         return
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return
     if not isinstance(state, dict):
         return
@@ -2991,21 +2894,46 @@ def _campaign_recommended_max(level_band: str) -> int | None:
     return budget[1]
 
 
+_LOOKED_UP: dict | None = None  # what one check has read for `_note_exists`; None outside a check
+
+
+@contextlib.contextmanager
+def _one_reading():
+    """Within one check every map edge and holder is looked up in the same notes; read each note once."""
+
+    global _LOOKED_UP
+    before, _LOOKED_UP = _LOOKED_UP, {}
+    try:
+        yield
+    finally:
+        _LOOKED_UP = before
+
+
+def _looked_up(path: Path, read):
+    if _LOOKED_UP is None:
+        return read(path)
+    if path not in _LOOKED_UP:
+        _LOOKED_UP[path] = read(path)
+    return _LOOKED_UP[path]
+
+
+def _notes_in(folder: Path) -> list[tuple[Path, str]]:
+    return [(path, _slug(path.stem)) for path in folder.glob("*.md") if not path.name.startswith("_")]
+
+
+def _lowered_note(path: Path) -> str:
+    try:
+        return _text_of(path).lower()
+    except OSError:
+        return ""
+
+
 def _note_exists(folder: Path, value: str) -> bool:
     if not value:
         return False
     slug = _slug(value)
-    for path in folder.glob("*.md"):
-        if path.name.startswith("_"):
-            continue
-        stem = _slug(path.stem)
-        if stem == slug or slug in stem or stem in slug:
-            return True
-        try:
-            text = path.read_text(encoding="utf-8").lower()
-        except OSError:
-            continue
-        if value.lower() in text:
+    for path, stem in _looked_up(folder, _notes_in):
+        if stem == slug or slug in stem or stem in slug or value.lower() in _looked_up(path, _lowered_note):
             return True
     return False
 
@@ -3226,7 +3154,7 @@ def _check_advancement_contract(campaign_path: Path, profile: dict[str, object],
 def _entity_tier(folder: Path, name: str) -> str:
     slug = _slug(name)
     for path in _markdown_files(folder):
-        text = path.read_text(encoding="utf-8")
+        text = _text_of(path)
         title = re.search(r"(?m)^#\s+(.+?)\s*$", text)
         if _slug(path.stem) == slug or (title and _slug(title.group(1)) == slug):
             return _slug(_markdown_field(text, "Tier"))
@@ -3238,7 +3166,7 @@ def _ledger_contains(campaign_path: Path, name: str) -> bool:
     if not path.is_file():
         return False
     # The template writes ledger lines as "- `Name | type | ...`"; the backtick is optional.
-    return bool(re.search(rf"(?im)^-\s+`?{re.escape(name)}(?:\s|:|/|\|)", path.read_text(encoding="utf-8")))
+    return bool(re.search(rf"(?im)^-\s+`?{re.escape(name)}(?:\s|:|/|\|)", _text_of(path)))
 
 
 def _check_dashboard(campaign_path: Path, findings: list[dict]) -> None:
@@ -3260,7 +3188,7 @@ def _check_dashboard(campaign_path: Path, findings: list[dict]) -> None:
         return
     try:
         state = json.loads(state_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         _add(findings, "error", "dashboard_state_invalid", f"Dashboard state is not valid JSON: {exc}", state_path)
         return
     if not isinstance(state, dict):
@@ -4219,7 +4147,7 @@ def _check_optional_json_state(campaign_path: Path, findings: list[dict]) -> Non
             continue
         try:
             state = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             _add(findings, "error", "optional_state_invalid", f"{filename} is not valid JSON: {exc}", path)
             continue
         if not isinstance(state, dict):
@@ -4277,9 +4205,9 @@ def _configured_stat_scale(campaign_path: Path):
     saved = (STAT_MIN, STAT_MAX)
     try:
         profile = campaign_path / "play_profile.yaml"
-        text = profile.read_text(encoding="utf-8") if profile.is_file() else ""
+        text = _text_of(profile) if profile.is_file() else ""
         rules = campaign_path / "rules.md"
-        rules_text = rules.read_text(encoding="utf-8") if rules.is_file() else ""
+        rules_text = _text_of(rules) if rules.is_file() else ""
         STAT_MIN, STAT_MAX = _runtime_checks().stat_range(text, rules_text)
     except Exception:
         STAT_MIN, STAT_MAX = saved
@@ -4456,29 +4384,23 @@ def _check_current_state_candidate(campaign_path: Path, text: str, path: Path, f
     if memory_version >= 3:
         lists.append(("scene_frame", "pending_consequences"))
     for parent, key in lists:
-        block = _block(text, parent) if parent else text
-        indent = 2 if parent else 0
-        match = re.search(rf"(?m)^ {{{indent}}}{re.escape(key)}:[ \t]*(.*)$", block)
-        if match is None:
+        lines = (_block(text, parent) if parent else text).splitlines()
+        start = f"{'  ' if parent else ''}{key}:"
+        index = next((index for index, line in enumerate(lines) if line.startswith(start)), None)
+        if index is None:
             continue  # The owning structure reports missing keys separately.
-        raw = match.group(1).split(" #", 1)[0].strip()
-        if raw and not (raw.startswith("[") and raw.endswith("]")):
+        raw = plain_yaml.strip_comment(lines[index][len(start) :])
+        below = [line for line in lines[index + 1 : plain_yaml.value_end(lines, index)] if not re.match(r"\s*(?:#|$)", line)]
+        if raw and not (raw.startswith("[") and raw.endswith("]")) and not (below and raw.startswith("#")):
             _add(findings, "error", "state_list_invalid", f"{parent + '.' if parent else ''}{key} must be a list.", path)
-        elif not raw:
-            items = []
-            for line in block[match.end():].splitlines():
-                if not line.strip() or line.lstrip().startswith("#"):
-                    continue
-                depth = len(line) - len(line.lstrip(" "))
-                if depth <= indent:
-                    break
-                if depth == indent + 2:
-                    items.append(line.strip())
-            if not items or any(not item.startswith("- ") for item in items):
+        elif not raw.startswith("["):
+            depths = [len(line) - len(line.lstrip(" ")) for line in below]
+            first = [line for line, depth in zip(below, depths) if depth == depths[0]]
+            if not below or any(plain_yaml.after_dash(line) is None for line in first):
                 _add(findings, "error", "state_list_invalid", f"{key} needs list items or an explicit [].", path)
 
     setup_path = campaign_path / "setup_profile.yaml"
-    setup = _top_level_values(setup_path.read_text(encoding="utf-8")) if setup_path.is_file() else {}
+    setup = _top_level_values(_text_of(setup_path)) if setup_path.is_file() else {}
     ready = _boolean(setup.get("ready_for_play", "false")) is True
     _check_scene_frame(text, path, memory_version=memory_version, ready=ready, findings=findings)
 
@@ -4518,7 +4440,7 @@ def _check_scene_frame(
             )
         return
 
-    if not re.search(r"(?m)^scene_frame:\s*$", state_text):
+    if not any(plain_yaml.heads(line, "scene_frame") for line in state_text.splitlines()):
         _add(findings, "error", "scene_frame_missing", "Memory v3 requires a top-level scene_frame.", state_path)
         return
     block = _block(state_text, "scene_frame")
@@ -4698,14 +4620,42 @@ def check_campaign(
     scope: str = "full",
     preflight_ready: bool = False,
 ) -> dict:
-    with _configured_stat_scale(Path(campaign_path).resolve()):
-        result = _check_campaign(Path(campaign_path), scope=scope, preflight_ready=preflight_ready)
-    if scope == "full" and result["findings"]:
+    with _configured_stat_scale(Path(campaign_path).resolve()), _one_reading():
+        if scope == "gate":
+            result = _check_gate(Path(campaign_path).resolve())
+        else:
+            result = _check_campaign(Path(campaign_path), scope=scope, preflight_ready=preflight_ready)
+    if scope != "hot" and result["findings"]:
         # Directive rows (Scope `check`) turn acknowledged warnings into info.
         root = Path(result["campaign_path"])
         _content_checks().acknowledge(root, result["findings"])
         result = _result(root, result["findings"], scope=scope)
     return result
+
+
+def _check_gate(campaign_path: Path) -> dict:
+    """What the full check would find for the rules a full distill is gated on, without the rest of it.
+
+    `rpg_state.DISTILL_GATE_RULES` names them. The writer asks before it
+    applies a distill, and runs the whole check on the result.
+    """
+
+    findings: list[dict] = []
+    state_path = campaign_path / "current_state.yaml"
+    state_text = _read(state_path, findings) if state_path.is_file() else ""
+    if state_text:
+        scene_values = _nested_values(_block(state_text, "current_scene"))
+        _check_curation(campaign_path, findings)
+        _runtime_checks().check_cards(campaign_path, partial(_add, findings))
+        findings.extend(
+            _content_checks().check_campaign_content(
+                campaign_path,
+                location=_clean_scalar(scene_values.get("location", "")),
+                present_npcs=_parse_nested_block_list(state_text, "current_scene", "present_npcs"),
+                gate=True,
+            )
+        )
+    return _result(campaign_path, findings, scope="gate")
 
 
 def _check_campaign(
@@ -4988,6 +4938,7 @@ def _check_campaign(
         runtime_checks.check_places(campaign_path, add)
         runtime_checks.check_tiers(campaign_path, add)
         runtime_checks.check_frame(campaign_path, add)
+        runtime_checks.check_hooks(campaign_path, add)
         findings.extend(
             _content_checks().check_campaign_content(
                 campaign_path,

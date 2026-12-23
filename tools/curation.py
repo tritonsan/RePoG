@@ -38,6 +38,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
 
 import owner_ops
+from file_transaction import same_file_key
 from repog_runtime import (
     CURATION_DUE_FILE,
     CURATION_ISSUED_FILE,
@@ -91,6 +92,7 @@ MARKDOWN_OP_KEYS: dict[str, frozenset[str]] = {
     "replace_section": frozenset({"heading", "under", "text"}),
     "remove_section": frozenset({"heading", "under"}),
     "insert_section": frozenset({"heading", "under", "text"}),
+    "update_fields": frozenset({"heading", "under", "values"}),
     "upsert_row": frozenset({"heading", "under", "table", "key", "cells"}),
     "set_cells": frozenset({"heading", "under", "table", "key", "cells"}),
     "delete_row": frozenset({"heading", "under", "table", "key"}),
@@ -181,12 +183,6 @@ def _shape_error(value: Any, label: str = "staged payload") -> str | None:
         elif isinstance(item, list):
             stack.extend((child, depth + 1) for child in item)
     return None
-
-
-def _same_file_key(path: str) -> str:
-    """One key per file whatever the spelling, where file systems fold case or normalization."""
-
-    return unicodedata.normalize("NFC", path).casefold()
 
 
 def _normalize_hash(value: Any) -> str | None:
@@ -314,7 +310,7 @@ def curation_dir(campaign: Path) -> Path:
 # The prompt hook records each curation run here, beside the proposals; it is
 # never a proposal itself, and no proposal may take its name in any spelling:
 # a case-insensitive volume opens the record under each of them. Names are
-# compared folded, by _same_file_key.
+# compared folded, by same_file_key.
 RESULT_FILE = "last_result.json"
 RESERVED_IDS = frozenset({RESULT_FILE.removesuffix(".json")})
 
@@ -322,7 +318,7 @@ RESERVED_IDS = frozenset({RESULT_FILE.removesuffix(".json")})
 def staging_path(campaign: Path, curation_id: str) -> Path:
     if not isinstance(curation_id, str) or CURATION_ID_RE.fullmatch(curation_id) is None:
         raise CurationError("input_invalid", f"curation id {curation_id!r} must match {CURATION_ID_RE.pattern}")
-    if _same_file_key(curation_id) in RESERVED_IDS:
+    if same_file_key(curation_id) in RESERVED_IDS:
         raise CurationError("input_invalid", f"curation id {curation_id!r} is reserved for the run record")
     return curation_dir(campaign) / f"{curation_id}.json"
 
@@ -345,7 +341,7 @@ def is_staging_path(campaign: Path, path: str | Path, curation_id: str | None = 
         os.path.normcase(str(candidate.parent)) == os.path.normcase(str(folder))
         and candidate.suffix == ".json"
         and CURATION_ID_RE.fullmatch(candidate.stem) is not None
-        and _same_file_key(candidate.stem) not in RESERVED_IDS
+        and same_file_key(candidate.stem) not in RESERVED_IDS
         and (curation_id is None or candidate.stem == curation_id)
     )
 
@@ -361,7 +357,7 @@ def list_staged(campaign: Path) -> list[Path]:
             if entry.is_file()
             and entry.suffix == ".json"
             and not entry.name.startswith(".")
-            and _same_file_key(entry.name) != RESULT_FILE
+            and same_file_key(entry.name) != RESULT_FILE
         ]
     except OSError:
         return []
@@ -523,7 +519,7 @@ def _check_mutation(
         return
     # Where the file system folds case or Unicode normalization, two spellings
     # name one file, and the writer would apply the second edit to stale text.
-    key = _same_file_key(path)
+    key = same_file_key(path)
     if key in seen:
         errors.append(f"{label}.path '{path}' repeats '{seen[key]}'; put all edits for one file in one mutation")
     seen.setdefault(key, path)
@@ -881,7 +877,7 @@ def _reason_line(*reasons: Any) -> str:
 def _refuse_repeats(targets: list[tuple[str, str, str]]) -> None:
     seen: dict[str, str] = {}
     for path, _, _ in targets:
-        key = _same_file_key(path)
+        key = same_file_key(path)
         if key in seen:
             raise CurationError("input_invalid", f"target listed twice: {path} (as {seen[key]})")
         seen[key] = path
@@ -905,7 +901,7 @@ def due_targets(campaign: Path) -> list[tuple[str, str]]:
         texts = [item.get(key) for key in ("rule", "reason")]
         reason = ": ".join(text.strip() for text in texts if isinstance(text, str) and text.strip())
         path = item["path"].strip()
-        _, reasons = merged.setdefault(_same_file_key(path), (path, []))
+        _, reasons = merged.setdefault(same_file_key(path), (path, []))
         if reason and reason not in reasons:
             reasons.append(reason)
     return [(path, "; ".join(reasons)) for path, reasons in merged.values()]
@@ -962,7 +958,7 @@ def issued_packets(campaign: Path, *, now_ns: int | None = None) -> list[dict[st
         if (
             not isinstance(curation_id, str)
             or CURATION_ID_RE.fullmatch(curation_id) is None
-            or _same_file_key(curation_id) in RESERVED_IDS
+            or same_file_key(curation_id) in RESERVED_IDS
             or not isinstance(issued, int)
             or not isinstance(hashes, dict)
         ):
@@ -995,7 +991,7 @@ def _covered(campaign: Path, packets: list[dict[str, Any]]) -> dict[str, tuple[s
             if path not in current:
                 current[path] = _current_hash(_target(campaign, path))
             if current[path] == digest:
-                covered[_same_file_key(path)] = (packet["curation_id"], packet["status"])
+                covered[same_file_key(path)] = (packet["curation_id"], packet["status"])
     return covered
 
 
@@ -1003,7 +999,7 @@ def issued_for(campaign: Path, paths: Iterable[str]) -> dict[str, tuple[str, str
     """For each of `paths` an issued curator holds unchanged: path -> (curation id, "running" or "finished")."""
 
     covered = _covered(campaign, issued_packets(campaign))
-    return {path: covered[_same_file_key(path)] for path in paths if _same_file_key(path) in covered}
+    return {path: covered[same_file_key(path)] for path in paths if same_file_key(path) in covered}
 
 
 def record_issue(campaign: Path, packet: dict[str, Any], *, now_ns: int | None = None) -> None:
@@ -1066,12 +1062,12 @@ def _packet_targets(
 
     covered = _covered(campaign, packets)
     due = due_targets(campaign)
-    due_reasons = {_same_file_key(path): reason for path, reason in due}
-    named_keys = {_same_file_key(path) for path, _, _ in named}
+    due_reasons = {same_file_key(path): reason for path, reason in due}
+    named_keys = {same_file_key(path) for path, _, _ in named}
     left: dict[str, list[dict[str, str]]] = {"targets_running": [], "targets_unchanged": []}
     checked: list[tuple[str, str, str]] = []
     for path, reason, digest in named:
-        key = _same_file_key(path)
+        key = same_file_key(path)
         holder = covered.get(key)
         if holder and holder[1] == "running":
             left["targets_running"].append({"path": path, "curation_id": holder[0]})
@@ -1079,7 +1075,7 @@ def _packet_targets(
             checked.append((path, _reason_line(reason, due_reasons.get(key)), digest))
     skipped: list[dict[str, str]] = []
     for path, reason in due:
-        key = _same_file_key(path)
+        key = same_file_key(path)
         if key in named_keys:
             continue  # its reason went with the named target
         holder = covered.get(key)
@@ -1096,7 +1092,7 @@ def _packet_targets(
         raise _nothing_left(left)
     kept = checked[:MAX_MUTATIONS]
     notes: dict[str, Any] = {}
-    if any(_same_file_key(path) in due_reasons for path, _, _ in kept):
+    if any(same_file_key(path) in due_reasons for path, _, _ in kept):
         notes["targets_from"] = f"{RUNTIME_DIR}/{CURATION_DUE_FILE}"
     if skipped:
         notes["skipped_targets"] = skipped

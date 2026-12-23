@@ -20,6 +20,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+import plain_yaml
 from check_dashboard import check_dashboard_data
 from update_dashboard import DashboardUpdateError, apply_dashboard_patch
 
@@ -73,15 +74,14 @@ def _atomic_write_json(path: Path, value: dict) -> None:
 
 
 def _block(text: str, name: str) -> str:
-    match = re.search(rf"(?ms)^{re.escape(name)}:\s*\n(?P<body>(?:^[ \t]+.*(?:\n|$)|^\s*$)*)", text)
-    return match.group("body") if match else ""
+    return plain_yaml.block(text, name)
 
 
 def _scalar(text: str, name: str, default: str = "") -> str:
     match = re.search(rf"(?m)^\s*{re.escape(name)}:\s*(.*?)\s*$", text)
     if not match:
         return default
-    return match.group(1).strip().strip('"\'` ')
+    return plain_yaml.bare(plain_yaml.strip_comment(match.group(1)))
 
 
 def _profile_policy(campaign: Path) -> dict[str, Any]:
@@ -92,13 +92,7 @@ def _profile_policy(campaign: Path) -> dict[str, Any]:
     dashboard = _block(text, "dashboard")
     mode = _scalar(dashboard, "mode", "off")
     skin = _scalar(dashboard, "map_skin", "auto")
-    inline = re.search(r"(?m)^\s*tiles:\s*\[(.*?)\]\s*$", dashboard)
-    if inline:
-        tiles = [item.strip().strip('"\'` ') for item in inline.group(1).split(",") if item.strip()]
-    else:
-        tail = re.search(r"(?ms)^\s*tiles:\s*$\n(?P<body>(?:^\s+-\s+.*(?:\n|$))*)", dashboard)
-        tiles = re.findall(r"(?m)^\s+-\s+([^#\n]+?)\s*$", tail.group("body") if tail else "")
-        tiles = [item.strip().strip('"\'` ') for item in tiles]
+    tiles = plain_yaml.list_of(dashboard, "tiles")
     return {"mode": mode, "skin": skin if skin in SKINS else "auto", "tiles": tiles}
 
 

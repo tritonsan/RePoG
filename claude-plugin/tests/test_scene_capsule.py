@@ -1385,6 +1385,11 @@ def test_cli_hook_prints_ascii_json(
     assert scene_capsule.main(["hook"]) == 0
     assert json.loads(capsysbinary.readouterr().out) == {"text": ""}
 
+    monkeypatch.setattr(scene_capsule, "_load_notes", lambda campaign: 1 / 0)
+    _stdin(monkeypatch, json.dumps(event).encode("ascii"))
+    assert scene_capsule.main(["hook"]) == 0
+    assert json.loads(capsysbinary.readouterr().out)["text"].startswith("RePoG capsule failed (ZeroDivisionError at ")
+
 
 def test_cli_show_and_reset(campaign: Path, tmp_path: Path, capsysbinary: pytest.CaptureFixture[bytes]) -> None:
     project = campaign.parent

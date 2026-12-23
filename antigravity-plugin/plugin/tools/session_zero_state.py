@@ -31,7 +31,9 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
+import edition
 import lang_pack
+import plain_yaml
 import snapshot as snapshot_tool
 from file_transaction import FileTransactionError, assert_readable, campaign_lock, commit_files, recover
 
@@ -114,8 +116,7 @@ FIXED_CONTENT_ROWS = (
     "Graphic violence against children on the page",
 )
 CONTENT_SETTINGS = {
-    # The last option is the wording of campaigns created before `open`.
-    "sexual content": ("avoid", "fade before it starts", "implied", "open", "implied, no explicit description"),
+    "sexual content": edition.SEXUAL_CONTENT,
     "harm to children": ("mentioned or offscreen", "avoid"),
 }
 ANCHOR_FILE = "world_truths.md"
@@ -1123,13 +1124,8 @@ def _validate_state(state: dict[str, Any], manifest: dict[str, Any], *, require_
 
 
 def _top_scalar(text: str, key: str) -> str | None:
-    match = re.search(rf"(?m)^{re.escape(key)}:[ \t]*(.*?)[ \t]*(?:#.*)?$", text)
-    if match is None:
-        return None
-    value = match.group(1).strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
-        value = value[1:-1]
-    return value
+    match = re.search(rf"(?m)^{re.escape(key)}:(.*)$", text)
+    return plain_yaml.scalar(match.group(1)) if match else None
 
 
 def _file_digest(root: Path, relative: str) -> str:

@@ -26,7 +26,7 @@ only the needed ownership section in `workflows/reference/authority-map.md`.
 | Schema-v9 RPG Quick | `playbooks/rpg_quick_v9.md` |
 | Schema-v9 RPG Standard | `playbooks/rpg_standard_v9.md` |
 | Schema-v6–v8 RPG Quick interview, reciprocity review, or preparation review | `playbooks/rpg_quick.md` |
-| Schema-v7–v8 RPG Standard or schema-v7-and-earlier Deep | `playbooks/rpg_standard_deep.md` |
+| Schema-v7–v8 RPG Standard or schema-v7-and-earlier Deep | `playbooks/rpg_standard_deep.md` and `playbooks/rpg_standard_modules.md` |
 | Deep ledger flow (schema-v8+) | `deep_v8/manifest.json`, then only `deep_v8/<active stage>.md` |
 | Companion Quick, Standard, or Deep | `playbooks/companion_setup.md` |
 | Research Gate or source work | `playbooks/research_gate.md` |

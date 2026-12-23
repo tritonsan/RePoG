@@ -7,13 +7,16 @@ receipts, and note headings, and never judges what a note says.
 
 from __future__ import annotations
 
+import functools
 import re
 from pathlib import Path
 from typing import Any, Callable
 
 import card_refresh
+import hook_failures
 import lang_pack
 import odds
+import plain_yaml
 from repog_runtime import RUNTIME_ALLOWED, RUNTIME_DIR, block_scalars, read_jsonl, read_text, runtime_settings
 
 
@@ -94,7 +97,7 @@ def check_profile(profile_text: str, path: Path, add: Add) -> None:
     """Runtime switches, play and records language, and the dice scale's odds."""
 
     inline = INLINE_RUNTIME_RE.search(profile_text)
-    if inline is not None and inline.group(1).split(" #", 1)[0].strip() not in {"{}", "null", "Null", "NULL", "~"}:
+    if inline is not None and plain_yaml.strip_comment(inline.group(1)) not in {"{}", "null", "Null", "NULL", "~"}:
         add(
             "error",
             "runtime_block_inline",
@@ -298,6 +301,23 @@ def check_notes(campaign: Path, present_npcs: list[str], add: Add) -> None:
         )
 
 
+def _reported(rules: str) -> Callable[[Callable[[Path, Add], None]], Callable[[Path, Add], None]]:
+    """A check that cannot run must not break the full check, nor pass in silence: it says what was not checked."""
+
+    def wrap(check: Callable[[Path, Add], None]) -> Callable[[Path, Add], None]:
+        @functools.wraps(check)
+        def run(campaign: Path, add: Add) -> None:
+            try:
+                check(campaign, add)
+            except Exception as error:
+                add("warning", "check_incomplete", f"{rules} was not checked: {hook_failures.account(error)}.", campaign)
+
+        return run
+
+    return wrap
+
+
+@_reported("card_refresh_due")
 def check_cards(campaign: Path, add: Add) -> None:
     """Cards whose live sections fell behind the play (`card_refresh_due`).
 
@@ -306,11 +326,7 @@ def check_cards(campaign: Path, add: Add) -> None:
     card says, so a card still true needs only to be listed in card_refresh.
     """
 
-    try:
-        due = card_refresh.due_cards(campaign)
-    except Exception:  # an unreadable log or note must not break the full check
-        return
-    for item in due:
+    for item in card_refresh.due_cards(campaign):
         folder = item["path"].split("/", 1)[0]
         if item.get("raised"):
             add(
@@ -337,15 +353,12 @@ def check_cards(campaign: Path, add: Add) -> None:
         )
 
 
+@_reported("row_refresh_due")
 def check_rows(campaign: Path, add: Add) -> None:
     """Relationship and cast rows that later durable revisions overtook (`row_refresh_due`)."""
 
-    try:
-        rows = card_refresh.due_rows(campaign)
-    except Exception:  # an unreadable table must not break the full check
-        return
     by_file: dict[str, list[dict[str, Any]]] = {}
-    for row in rows:
+    for row in card_refresh.due_rows(campaign):
         by_file.setdefault(row["path"], []).append(row)
     for relative, items in by_file.items():
         shown = "; ".join(f"{row['label']} (revision {row['revision']}, {row['count']} later)" for row in items[:12])
@@ -360,14 +373,11 @@ def check_rows(campaign: Path, add: Add) -> None:
         )
 
 
+@_reported("place_conflict")
 def check_places(campaign: Path, add: Add) -> None:
     """A Home or parent place naming two places the place cards keep apart (`place_conflict`)."""
 
-    try:
-        conflicts = card_refresh.place_conflicts(campaign)
-    except Exception:
-        return
-    for conflict in conflicts:
+    for conflict in card_refresh.place_conflicts(campaign):
         (first, first_path, first_region), (second, second_path, second_region) = conflict["places"]
         add(
             "warning",
@@ -379,13 +389,11 @@ def check_places(campaign: Path, add: Add) -> None:
         )
 
 
+@_reported("scene_frame_stale")
 def check_frame(campaign: Path, add: Add) -> None:
     """current_state.yaml's scene frame left behind the play (`scene_frame_stale`)."""
 
-    try:
-        stale = card_refresh.frame_stale(campaign)
-    except Exception:
-        return
+    stale = card_refresh.frame_stale(campaign)
     if stale is None:
         return
     since = f"revision {stale['since']}" if stale["since"] else "before this plugin version kept track"
@@ -399,14 +407,25 @@ def check_frame(campaign: Path, add: Add) -> None:
     )
 
 
+def check_hooks(campaign: Path, add: Add) -> None:
+    """Background steps that failed more than once (`hook_step_failing`, info): a host may have no way to say so."""
+
+    failing = hook_failures.repeated(campaign)
+    if failing:
+        add(
+            "info",
+            "hook_step_failing",
+            f"A background step failed and was skipped: {'; '.join(failing)}. "
+            f"It leaves this list {hook_failures.KEEP_DAYS} days after its last failure.",
+            campaign / hook_failures.FILE,
+        )
+
+
+@_reported("tier_promotion_pending")
 def check_tiers(campaign: Path, add: Add) -> None:
     """Cards the next full distill raises to a higher tier (`tier_promotion_pending`, info)."""
 
-    try:
-        raised = card_refresh.promotions(campaign)
-    except Exception:
-        return
-    for item in raised:
+    for item in card_refresh.promotions(campaign):
         add(
             "info",
             "tier_promotion_pending",

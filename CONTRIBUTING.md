@@ -35,9 +35,33 @@ contributions fall into one of these, from the easiest:
 | `antigravity-plugin/plugin/` | The Google Antigravity plugin edition: skills, hooks, helpers, its own copy of the language packs |
 | `antigravity-plugin/tests/` | Tests for the Antigravity plugin |
 | `contributing/` | The guides for language packs and world packages |
+| `dev/` | The check that keeps the three editions in step, and its list of intentional differences |
 
 The player ZIP that CI builds carries only the product folders, so tests,
 examples, and these guides stay in the repository.
+
+## One Core, Three Editions
+
+The workspace and the two plugins ship on their own, so each folder holds its
+own copy of the helpers, workflows, templates, and language packs. Change a
+shared file in `claude-plugin/plugin/` (its test in `claude-plugin/tests/`),
+then bring the copies along:
+
+```sh
+python dev/editions.py sync    # copies shared files, keeps each copy's line endings
+python dev/editions.py         # says what is still out of step
+```
+
+`sync` writes over a copy only when its text is one the source has had, in a
+commit or in an earlier `sync`. A change made in a copy instead is kept, and
+`sync` names the file: carry over what should stay into the source, delete the
+copy, and sync again.
+
+What a host needs to be different is in each edition's `tools/edition.py`. A
+text that differs on purpose is listed in `dev/editions.json` with the reason;
+when its source changes, the check names it until you have carried over what
+applies and run `python dev/editions.py reviewed PATH`. A test runs the same
+check, so an edition cannot fall behind unnoticed.
 
 ## Setting Up
 
@@ -52,8 +76,8 @@ python -B tools/verify_workspace.py       # the blank workspace is still valid
 (cd antigravity-plugin && python -B -m pytest tests)   # Antigravity plugin
 ```
 
-All four must pass before a pull request is merged; CI runs the first two on
-Linux, Windows, and macOS. The Antigravity suite also runs
+All four must pass before a pull request is merged; CI runs them on Linux,
+Windows, and macOS. The Antigravity suite also runs
 `agy plugin validate --strict` when the Antigravity CLI is installed.
 
 ## Ground Rules

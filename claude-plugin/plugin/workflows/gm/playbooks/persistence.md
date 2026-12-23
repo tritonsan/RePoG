@@ -24,8 +24,8 @@ failure, fix the typed failure and retry in the same turn, keeping the same
 operation id; do not narrate the fact as established, and never complete a
 partial write manually. If `full_distill_required` is true or
 `narration_allowed` is false, current truth is safe but the distill must finish
-before the reply. The result's `reply` field restates the next step for the GM
-and is never shown. An older profile may still say `narrate_then_commit` in
+before the reply, and `distill_ahead` lists what its first call must hold. The
+result's `reply` field restates the next step for the GM and is never shown. An older profile may still say `narrate_then_commit` in
 `runtime.persistence_order`; it means this same order.
 
 ## Classify And Commit

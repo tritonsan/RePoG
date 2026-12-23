@@ -9,7 +9,9 @@ a plugin campaign, and never fails a turn: anything it cannot handle prints
 
 from __future__ import annotations
 
+import io
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -193,6 +195,67 @@ def test_anything_it_cannot_handle_prints_empty_json(args: tuple[str, ...], stdi
     completed = _run(*args, stdin=stdin)
     assert completed.returncode == 0
     assert json.loads(completed.stdout) == {}
+
+
+def test_a_capsule_that_cannot_be_built_names_the_files_to_read(campaign: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import scene_capsule
+
+    def broken(*args: Any, **kwargs: Any) -> str:
+        raise KeyError("a line of the campaign")
+
+    monkeypatch.setattr(scene_capsule, "build_capsule", broken)
+    text = _text(antigravity_hook.pre_invocation(_event(campaign, invocationNum=0, lastUserInput="I wait.")))
+    assert text.startswith("RePoG capsule failed (KeyError at ") and "campaign/current_state.yaml" in text
+    assert "a line of the campaign" not in text
+    record = json.loads((campaign / ".repog-runtime" / "hook_failures.json").read_text(encoding="utf-8"))
+    assert [key.split(":")[0] for key in record] == ["scene capsule"]
+
+
+def test_a_runtime_folder_that_cannot_be_made_does_not_cost_the_capsule(campaign: Path) -> None:
+    shutil.rmtree(campaign / ".repog-runtime", ignore_errors=True)
+    (campaign / ".repog-runtime").write_text("not a folder", encoding="ascii")
+    first = _event(campaign, invocationNum=0, lastUserInput="I wait.")
+    for _ in range(2):  # nothing can be remembered, so every message gets the whole capsule
+        assert "[formats]" in _text(antigravity_hook.pre_invocation(first))
+        assert antigravity_hook.pre_invocation({**first, "invocationNum": 1}) == {}
+
+
+def test_a_step_before_the_capsule_that_fails_says_so_once_a_message(
+    campaign: Path, monkeypatch: pytest.MonkeyPatch, capsysbinary: pytest.CaptureFixture[bytes]
+) -> None:
+    import repog_runtime
+
+    def broken(*args: Any, **kwargs: Any) -> dict[str, str]:
+        raise KeyError("a line of the campaign")
+
+    def call(number: int) -> dict[str, Any]:
+        event = json.dumps(_event(campaign, invocationNum=number, lastUserInput="I wait.")).encode("utf-8")
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(event), encoding="utf-8"))
+        assert antigravity_hook.main(["pre-invocation"]) == 0
+        return json.loads(capsysbinary.readouterr().out)
+
+    monkeypatch.setattr(repog_runtime, "is_ready_rpg", broken)
+    text = _text(call(0))
+    assert text.startswith("RePoG capsule failed (KeyError at ") and "a line of the campaign" not in text
+    assert call(1) == {}  # a later model call of the same message
+    ((step, entry),) = json.loads((campaign / ".repog-runtime" / "hook_failures.json").read_text(encoding="utf-8")).items()
+    assert step.startswith("pre-invocation hook: KeyError at ") and entry["count"] == 2
+
+
+def test_a_damaged_letter_does_not_cost_the_capsule(campaign: Path) -> None:
+    event = json.dumps(_event(campaign, invocationNum=0, lastUserInput="I wait?")).encode("ascii")
+    completed = _run("pre-invocation", stdin=event.replace(b"?", b"\xff"))
+    assert "[formats]" in _text(json.loads(completed.stdout))
+
+
+def test_a_failed_reset_does_not_cost_the_notice(campaign: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import scene_capsule
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise OSError("held")
+
+    monkeypatch.setattr(scene_capsule, "reset", broken)
+    assert "This workspace holds a RePoG campaign" in _text(antigravity_hook.session_start(_event(campaign)))
 
 
 def test_a_failing_handler_still_prints_empty_json(monkeypatch: pytest.MonkeyPatch, capsysbinary: pytest.CaptureFixture[bytes]) -> None:

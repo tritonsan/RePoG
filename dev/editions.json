@@ -1,0 +1,250 @@
+{
+  "about": "Files of the three editions that are not plain copies of claude-plugin/. See dev/editions.py.",
+  "shared": [
+    "AGENTS.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "briefs",
+    "docs",
+    "evaluation",
+    "packs",
+    "templates",
+    "tools",
+    "workflows"
+  ],
+  "workspace": {
+    "tests": [
+      "test_card_refresh.py",
+      "test_dice_040.py",
+      "test_downtime_mechanics.py",
+      "test_kind_owners.py",
+      "test_lang_pack.py",
+      "test_ledger_names.py",
+      "test_lint_040.py",
+      "test_name_check.py",
+      "test_note_axes.py",
+      "test_odds.py",
+      "test_owner_ops.py",
+      "test_path_spelling.py",
+      "test_roll_call.py",
+      "test_scene_capsule.py",
+      "test_stored_values.py",
+      "test_typed_commits.py",
+      "test_writer_integration.py"
+    ],
+    "own_tests": [
+      "test_capsule_040.py",
+      "test_checks_040.py",
+      "test_curation.py",
+      "test_file_transaction.py",
+      "test_integration_040.py",
+      "test_living_records.py",
+      "test_order_041.py",
+      "test_playbooks_040.py",
+      "test_presentation_lint.py",
+      "test_session_zero_040.py",
+      "test_templates.py",
+      "test_writer_040.py"
+    ],
+    "absent": {
+      "templates/campaign/dashboard/*": "The workspace's blank dashboard is in campaign/dashboard/.",
+      "tools/hook_entry.py": "Claude Code hooks and transcripts.",
+      "tools/session_report.py": "Claude Code hooks and transcripts.",
+      "tools/start.py": "Starts helpers for the Claude Code plugin's shell scripts.",
+      "tools/plugin_campaign.py": "The workspace comes with its campaign folder."
+    },
+    "own": {
+      "docs/claude-code.md": "Using the workspace in Claude Code.",
+      "tools/build_distribution.py": "Builds the player package from this repository.",
+      "tools/verify_workspace.py": "Checks this repository and the player package.",
+      "tools/check_companion_view.py": "Only the workspace has the visual handoff and the Companion View.",
+      "tools/serve_companion_view.py": "Only the workspace has the visual handoff and the Companion View.",
+      "tools/visual_handoff.py": "Only the workspace has the visual handoff and the Companion View.",
+      "workflows/gm/playbooks/visual_handoff.md": "Only the workspace has the visual handoff and the Companion View.",
+      "workflows/distill/continuity_audit.md": "The GM runs the audit from this text; the Claude Code plugin has an agent for it."
+    },
+    "differs": {
+      "AGENTS.md": {
+        "why": "The workspace runs under any host, so it does not promise hooks, a curator agent, or one shell.",
+        "source": "462e243d9f53"
+      },
+      "briefs/campaign_creation_interview.md": {
+        "why": "The workspace keeps the stricter options for content between adults; the fixed under-18 rows are the same in every edition.",
+        "source": "1d491c1a8a59"
+      },
+      "docs/companion-mode.md": {
+        "why": "Only the workspace has the visual handoff and the Companion View.",
+        "source": "9e56d6837751"
+      },
+      "docs/dashboard.md": {
+        "why": "Only the workspace has the visual handoff and the Companion View.",
+        "source": "cc70bab9f136"
+      },
+      "templates/campaign/boundaries.md": {
+        "why": "The workspace keeps the stricter options for content between adults; the fixed under-18 rows are the same in every edition.",
+        "source": "54ecfb24ccdd"
+      },
+      "templates/campaign/directives.md": {
+        "why": "The workspace runs under any host, so it does not promise hooks, a curator agent, or one shell.",
+        "source": "9e8bc7b96374"
+      },
+      "templates/campaign/glossary.md": {
+        "why": "The workspace runs under any host, so it does not promise hooks, a curator agent, or one shell.",
+        "source": "7edd3bd0e4b5"
+      },
+      "templates/campaign/play_profile.yaml": {
+        "why": "The workspace runs under any host, so it does not promise hooks, a curator agent, or one shell.",
+        "source": "bb0d8a5af315"
+      },
+      "templates/campaign/visual_gallery.md": {
+        "why": "Only the workspace has the visual handoff and the Companion View.",
+        "source": "5e3d5177dff0"
+      },
+      "templates/campaign/visual_style.md": {
+        "why": "Only the workspace has the visual handoff and the Companion View.",
+        "source": "7e5db38709bd"
+      },
+      "tools/README.md": {
+        "why": "Each edition lists its own helpers and the way it runs them.",
+        "source": "ee6c6d34f030"
+      },
+      "tools/edition.py": {
+        "why": "What each edition does differently is kept in this file.",
+        "source": "05c4339adaa1"
+      },
+      "workflows/audit/WORKFLOW.md": {
+        "why": "Only the workspace has the visual handoff and the Companion View.",
+        "source": "324adab16b09"
+      },
+      "workflows/companion/WORKFLOW.md": {
+        "why": "Only the workspace has the visual handoff and the Companion View.",
+        "source": "072554d0e0f9"
+      },
+      "workflows/distill/WORKFLOW.md": {
+        "why": "The workspace runs under any host, so it does not promise hooks, a curator agent, or one shell. The GM runs the continuity audit itself.",
+        "source": "cce9d15583e6"
+      },
+      "workflows/gm/WORKFLOW.md": {
+        "why": "The workspace runs under any host, so it does not promise hooks, a curator agent, or one shell.",
+        "source": "754c83588fa4"
+      },
+      "workflows/gm/playbooks/persistence.md": {
+        "why": "The workspace runs under any host, so it does not promise hooks, a curator agent, or one shell.",
+        "source": "7fc9551cc293"
+      },
+      "workflows/reference/authority-map.md": {
+        "why": "Only the workspace has the visual handoff and the Companion View.",
+        "source": "e2e3f98031c5"
+      },
+      "workflows/reference/optional-surfaces.md": {
+        "why": "Only the workspace has the visual handoff and the Companion View.",
+        "source": "d1b5a1fb12e0"
+      },
+      "workflows/reference/setup-contract.md": {
+        "why": "The workspace keeps the stricter options for content between adults; the fixed under-18 rows are the same in every edition.",
+        "source": "cf7fc84b1699"
+      },
+      "workflows/worldbuild/WORKFLOW.md": {
+        "why": "The workspace keeps the stricter options for content between adults; the fixed under-18 rows are the same in every edition.",
+        "source": "176439815a1a"
+      },
+      "workflows/worldbuild/deep_v8/01_north_star_authority.md": {
+        "why": "The workspace keeps the stricter options for content between adults; the fixed under-18 rows are the same in every edition.",
+        "source": "ef09e093d5ca"
+      },
+      "workflows/worldbuild/playbooks/content_boundaries.md": {
+        "why": "The workspace keeps the stricter options for content between adults; the fixed under-18 rows are the same in every edition.",
+        "source": "52db575d6e0f"
+      },
+      "workflows/worldbuild/playbooks/full_reference.md": {
+        "why": "Only the workspace has the visual handoff and the Companion View.",
+        "source": "fbf13a6efbb0"
+      },
+      "workflows/worldbuild/playbooks/rpg_quick.md": {
+        "why": "The workspace keeps the stricter options for content between adults; the fixed under-18 rows are the same in every edition.",
+        "source": "c8174bd529a1"
+      },
+      "workflows/worldbuild/playbooks/rpg_standard_modules.md": {
+        "why": "The workspace keeps the stricter options for content between adults; the fixed under-18 rows are the same in every edition.",
+        "source": "457b61ac7c1c"
+      }
+    }
+  },
+  "antigravity": {
+    "tests": [
+      "test_card_refresh.py",
+      "test_dice_040.py",
+      "test_downtime_mechanics.py",
+      "test_file_transaction.py",
+      "test_kind_owners.py",
+      "test_lang_pack.py",
+      "test_ledger_names.py",
+      "test_name_check.py",
+      "test_note_axes.py",
+      "test_odds.py",
+      "test_owner_ops.py",
+      "test_path_spelling.py",
+      "test_roll_call.py",
+      "test_session_zero_040.py",
+      "test_stored_values.py",
+      "test_typed_commits.py",
+      "test_writer_integration.py"
+    ],
+    "own_tests": [
+      "test_capsule_040.py",
+      "test_checks_040.py",
+      "test_curation.py",
+      "test_hooks.py",
+      "test_integration_040.py",
+      "test_lint_040.py",
+      "test_living_records.py",
+      "test_order_041.py",
+      "test_playbooks_040.py",
+      "test_presentation_lint.py",
+      "test_scene_capsule.py",
+      "test_templates.py",
+      "test_writer_040.py"
+    ],
+    "absent": {
+      "AGENTS.md": "The play skill carries the contract.",
+      "tools/hook_entry.py": "Claude Code hooks and transcripts.",
+      "tools/session_report.py": "Claude Code hooks and transcripts.",
+      "tools/start.py": "Starts helpers for the Claude Code plugin's shell scripts."
+    },
+    "own": {
+      "tools/antigravity_hook.py": "Antigravity hooks.",
+      "tools/launcher.py": "How the agent runs a helper in this host's shells.",
+      "workflows/distill/continuity_audit.md": "The GM runs the audit from this text; the Claude Code plugin has an agent for it."
+    },
+    "differs": {
+      "templates/campaign/play_profile.yaml": {
+        "why": "Antigravity has no hook that sees the finished reply and no background agent, so the lint is off and the GM folds and audits itself.",
+        "source": "bb0d8a5af315"
+      },
+      "templates/campaign/visual_style.md": {
+        "why": "Names the host.",
+        "source": "7e5db38709bd"
+      },
+      "tools/README.md": {
+        "why": "Each edition lists its own helpers and the way it runs them.",
+        "source": "ee6c6d34f030"
+      },
+      "tools/edition.py": {
+        "why": "What each edition does differently is kept in this file.",
+        "source": "05c4339adaa1"
+      },
+      "workflows/distill/WORKFLOW.md": {
+        "why": "Antigravity has no hook that sees the finished reply and no background agent, so the lint is off and the GM folds and audits itself.",
+        "source": "cce9d15583e6"
+      },
+      "workflows/gm/WORKFLOW.md": {
+        "why": "Antigravity has no hook that sees the finished reply and no background agent, so the lint is off and the GM folds and audits itself.",
+        "source": "754c83588fa4"
+      },
+      "workflows/gm/playbooks/persistence.md": {
+        "why": "Payloads go through a file, never a shell heredoc.",
+        "source": "7fc9551cc293"
+      }
+    }
+  }
+}

@@ -17,6 +17,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import plain_yaml
+
 
 VIEW_FILES = (
     "index.html",
@@ -27,7 +29,7 @@ VIEW_FILES = (
 
 
 def _clean(value: Any) -> str:
-    return str(value or "").strip().strip("'\"`")
+    return plain_yaml.bare(str(value or ""))
 
 
 def _top(text: str, key: str, default: str = "") -> str:
@@ -59,7 +61,7 @@ def _set_top(text: str, key: str, value: str) -> str:
 
 
 def _section_bounds(lines: list[str], section: str) -> tuple[int, int]:
-    header = next((i for i, line in enumerate(lines) if re.fullmatch(rf"{re.escape(section)}:\s*", line)), None)
+    header = next((i for i, line in enumerate(lines) if plain_yaml.heads(line, section)), None)
     if header is None:
         lines.extend(([""] if lines and lines[-1] else []) + [f"{section}:"])
         return len(lines) - 1, len(lines)

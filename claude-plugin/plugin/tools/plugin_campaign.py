@@ -1,11 +1,11 @@
-"""Create a blank RePoG campaign folder for the Claude Code plugin.
+"""Create a blank RePoG campaign folder for a plugin.
 
 The plugin keeps the engine in its install folder and each campaign in the
 player's own project folder.  ``init`` copies the bundled blank campaign
-template into ``<project>/campaign`` and, when they are missing, adds the two
-small project files that make Claude Code treat the folder as a RePoG
-campaign.  It never overwrites an existing file or campaign; a project file
-that already exists is reported under ``skipped``.
+template into ``<project>/campaign`` and, when they are missing, adds the
+small files that make the host treat the folder as a RePoG campaign
+(``edition.PROJECT_FILES``).  It never overwrites an existing file or
+campaign; a project file that already exists is reported under ``skipped``.
 """
 
 from __future__ import annotations
@@ -18,27 +18,11 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import edition
+
 sys.dont_write_bytecode = True
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "campaign"
-
-# Auto memory would keep a second, consent-free memory of the player outside
-# campaign/.  The output style is the plugin's, named `<plugin>:<style>`.
-PROJECT_SETTINGS = {
-    "$schema": "https://json.schemastore.org/claude-code-settings.json",
-    "autoMemoryEnabled": False,
-    "outputStyle": "repog:RePoG",
-}
-
-PROJECT_INSTRUCTIONS = """# RePoG Campaign
-
-This folder holds a RePoG campaign created by the RePoG plugin. Before
-replying, load the `repog:play` skill and follow it. If that skill is not
-available, tell the user that this campaign needs the RePoG plugin enabled.
-
-`campaign/` is the campaign's only memory. Never record player, companion, or
-user facts in this file.
-"""
 
 
 class CampaignError(Exception):
@@ -77,17 +61,13 @@ def init_campaign(project: Path, *, template: Path = TEMPLATE) -> dict[str, Any]
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
-    # The campaign is complete at this point; the project files only help
-    # Claude Code, so one that exists already or cannot be written is skipped.
+    # The campaign is complete at this point; the project files only help the
+    # host, so one that exists already or cannot be written is skipped.
     created, skipped = ["campaign/"], []
-    project_files = (
-        (".claude/settings.json", json.dumps(PROJECT_SETTINGS, indent=2) + "\n"),
-        ("CLAUDE.md", PROJECT_INSTRUCTIONS),
-    )
-    for relative, text in project_files:
+    for relative, text in edition.PROJECT_FILES.items():
         path = project / relative
         try:
-            path.parent.mkdir(exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             written = _write_new(path, text)
         except OSError:
             written = False

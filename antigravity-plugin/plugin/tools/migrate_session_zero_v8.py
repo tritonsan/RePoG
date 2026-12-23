@@ -19,6 +19,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import plain_yaml
+
 
 FLOW_ID = "rpg_deep_v8"
 STAGE_IDS = (
@@ -142,7 +144,7 @@ RESOLVED_MODULE_STATUSES = {
 
 
 def _clean(value: str) -> str:
-    return value.strip().strip("'\"`")
+    return plain_yaml.bare(value)
 
 
 def _top_values(text: str) -> dict[str, str]:
@@ -165,30 +167,8 @@ def _boolean(value: object) -> bool:
     return str(value).strip().casefold() in {"true", "yes", "1"}
 
 
-def _inline_list(value: str) -> list[str]:
-    value = value.strip()
-    if not value or value == "[]":
-        return []
-    if value.startswith("[") and value.endswith("]"):
-        value = value[1:-1]
-    return [_clean(item) for item in value.split(",") if _clean(item)]
-
-
 def _top_list(text: str, key: str) -> list[str]:
-    inline = re.search(rf"(?m)^{re.escape(key)}:\s*(.*?)\s*$", text)
-    if not inline:
-        return []
-    value = inline.group(1).strip()
-    if value:
-        return _inline_list(value)
-    tail = text[inline.end() :]
-    end = re.search(r"(?m)^\S", tail)
-    body = tail[: end.start()] if end else tail
-    return [
-        _clean(match.group(1))
-        for match in re.finditer(r"(?m)^\s+-\s*(.*?)\s*$", body)
-        if _clean(match.group(1))
-    ]
+    return [item for item in plain_yaml.list_of(text, key, 0) if item.strip()]
 
 
 def _module_statuses(text: str) -> dict[int, dict[str, str]]:
@@ -220,12 +200,14 @@ def _replace_top_scalar(text: str, key: str, value: str) -> str:
 
 
 def _replace_top_list(text: str, key: str, values: list[str]) -> str:
-    rendered = "[" + ", ".join(values) + "]"
-    pattern = rf"(?ms)^{re.escape(key)}:\s*(?:\[[^\n]*\]|[^\n]*)\n(?:\s+-\s*[^\n]*\n)*"
-    if re.search(pattern, text):
-        return re.sub(pattern, f"{key}: {rendered}\n", text, count=1)
+    rendered = f"{key}: [{', '.join(values)}]\n"
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        if line.startswith(f"{key}:"):
+            lines[index : plain_yaml.value_end(lines, index)] = [rendered]
+            return "".join(lines)
     suffix = "" if text.endswith("\n") else "\n"
-    return text + suffix + f"{key}: {rendered}\n"
+    return text + suffix + rendered
 
 
 def _load_state_module() -> Any | None:

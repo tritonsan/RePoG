@@ -3,6 +3,7 @@ behind the play is counted, shown in the capsule, and gated at the distill. Synt
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -271,6 +272,51 @@ def test_the_full_check_reports_a_card_behind_the_play(campaign: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_the_gate_scope_finds_what_the_full_check_finds_for_every_gated_rule(campaign: Path) -> None:
+    """A gated rule that the short scope does not reach would let a distill pass unseen."""
+
+    long_now = "## Now\n\n" + "x" * 801 + "\n\n"
+    stacked = "".join(f"## Current State (day {day})\n\nTired.\n\n" for day in range(1, 4))
+    history = "## History\n\nAt fifteen he had a lover in the guard.\n"
+    _write(campaign, "characters/davin.md", f"# Davin\n\nTier: T2\n\n{long_now}{stacked}{history}")
+    _write(campaign, "characters/edda.md", f"# Edda Vale\n\nTier: T2\n\n{long_now}")
+    _write(campaign, "characters/witness.md", "# Witness\n\nTier: T2\n\n## Core\n\n- Status: dead\n")
+    state = _read(campaign, "current_state.yaml")
+    _write(campaign, "current_state.yaml", state.replace("  present_npcs: []", "  present_npcs: [Davin]", 1))
+    _write(
+        campaign,
+        "active_cast.md",
+        "# Active Cast\n\n| NPC | Availability | Revision |\n| --- | --- | ---: |\n| Witness | mornings | 3 |\n",
+    )
+    _write(
+        campaign,
+        "relationship_map.md",
+        "# Relationship Map\n\n| From | Direction | To | Relation | Status | Revision |\n"
+        "| --- | --- | --- | --- | --- | ---: |\n| Mira | -> | Witness | informant | active | 3 |\n",
+    )
+    _write(
+        campaign,
+        "location_graph.md",
+        "# Location Graph\n\n| From | Direction | To | Travel |\n| --- | --- | --- | --- |\n"
+        "| Lighthouse | <-> | Fish Market | short walk |\n",
+    )
+    _write(
+        campaign,
+        "directives.md",
+        "# Directives\n\n| Id | Scope | Directive | Source | Status |\n| --- | --- | --- | --- | --- |\n"
+        "| D-001 | check | acknowledge now_overflow for Edda Vale | OOC, revision 2 | active |\n",
+    )
+    _receipts(campaign, range(1, 10), "Davin kept watch.")
+
+    def gated(scope: str) -> list[dict]:
+        found = rpg_state._candidate_checker().check_campaign(campaign, scope=scope)["findings"]
+        return [finding for finding in found if finding["rule"] in rpg_state.DISTILL_GATE_RULES]
+
+    assert {finding["rule"] for finding in gated("gate")} == rpg_state.DISTILL_GATE_RULES
+    assert gated("gate") == gated("full")
+    assert {item["severity"] for item in gated("gate") if item["rule"] == "now_overflow"} == {"warning", "info"}
+
+
 def _due_finding(monkeypatch: pytest.MonkeyPatch, campaign: Path) -> None:
     finding = {
         "severity": "warning",
@@ -372,3 +418,140 @@ def test_the_capsule_shows_the_scene_place_or_says_it_has_no_note(campaign: Path
     assert "[place] Old Dock (places/old_dock.md)" in capsule
     assert "  Held or run by: the harbour master" in capsule
     assert "  Now: Quiet since the fire." in capsule and "  Presence Logic: Ilse at night; porters at dawn." in capsule
+
+
+def test_a_rule_that_cannot_run_is_reported_not_passed(campaign: Path, monkeypatch) -> None:
+    import card_refresh
+    import check_state
+    import hook_failures
+
+    def broken(*args, **kwargs):
+        raise KeyError("a line of the campaign")
+
+    for name in ("due_cards", "due_rows", "place_conflicts", "frame_stale", "promotions"):
+        monkeypatch.setattr(card_refresh, name, broken)
+    findings = check_state.check_campaign(campaign, scope="full")["findings"]
+    missed = [item["message"] for item in findings if item["rule"] == "check_incomplete"]
+    assert sorted(message.split()[0] for message in missed) == [
+        "card_refresh_due", "place_conflict", "row_refresh_due", "scene_frame_stale", "tier_promotion_pending",
+    ]
+    assert all("KeyError" in message and "a line of the campaign" not in message for message in missed)
+    # A background step that failed once may have met a file held for a moment; twice is worth a line.
+    assert not [item for item in findings if item["rule"] == "hook_step_failing"]
+    for _ in range(2):
+        hook_failures.note(campaign, "scene capsule", KeyError("a line of the campaign"))
+    (failing,) = [
+        item for item in check_state.check_campaign(campaign, scope="full")["findings"] if item["rule"] == "hook_step_failing"
+    ]
+    assert failing["severity"] == "info" and "scene capsule: KeyError (2 times" in failing["message"]
+
+
+# ---------------------------------------------------------------------------
+# What a commit says about the distill it asks for
+# ---------------------------------------------------------------------------
+
+
+def _behind_the_play(campaign: Path) -> None:
+    """Forty-four revisions with a card, a row, a home, and an audit finding that nobody has brought up to date."""
+
+    for name, region in (("Harbour Row", "Lower Town"), ("Hill Street", "Upper Town")):
+        text = f"# {name}\n\nTier: T2\n\n## Core\n\n- Region or parent place: {region}\n"
+        (campaign / "places").mkdir(exist_ok=True)
+        _write(campaign, f"places/{name.lower().replace(' ', '_')}.md", text)
+    _write(campaign, "characters/ilse.md", CARD.replace("the room above the net loft", "Hill Street, Harbour Row"))
+    _write(
+        campaign,
+        "relationship_map.md",
+        "# Relationship Map\n\n| From | Direction | To | Relation | Status | Revision |\n"
+        "| --- | --- | --- | --- | --- | ---: |\n| Mira | <-> | Ilse Varga | wary | active | 2 |\n",
+    )
+    finding = {
+        "id": "C1",
+        "paths": ["characters/ilse.md"],
+        "issue": "Her barge is named two ways.",
+        "canonical": "The barge is the Heron.",
+        "fix": "Write the Heron in her Depth.",
+    }
+    audits = campaign / ".repog-runtime" / "continuity"
+    audits.mkdir(parents=True)
+    audit = {"audit_id": "audit-r3-1", "base_revision": 3, "findings": [finding]}
+    (audits / "audit-r3-1.json").write_text(json.dumps(audit), encoding="utf-8")
+    _receipts(campaign, range(1, 45))
+    log = _read(campaign, "session_log.md")
+    marker = "### Distilled Through Revision 40\n\n- Trigger: test setup\n\n### Durable Revision 41\n"
+    _write(campaign, "session_log.md", log.replace("### Durable Revision 41\n", marker))
+    state = _read(campaign, "current_state.yaml")
+    for key, value in (("continuity_revision", 44), ("last_distilled_revision", 40), ("durable_turns_since_distill", 4)):
+        state = state.replace(f"{key}: 0", f"{key}: {value}")
+    _write(campaign, "current_state.yaml", state)
+
+
+def test_a_commit_that_asks_for_a_distill_names_all_the_gate_will_refuse(campaign: Path) -> None:
+    _behind_the_play(campaign)
+    result = rpg_state.commit_durable(campaign, _turn("t-45", 44))
+    assert result["full_distill_required"] is True and result["continuity_revision"] == 45
+    first, *ahead = result["distill_ahead"]
+    assert first["rule"] == "continuity_audit_due" and "audit due (r45, last audit r3)" in first["message"]
+    assert [(item["path"], item["rule"]) for item in ahead] == [
+        ("characters/ilse.md", "card_refresh_due"),
+        ("relationship_map.md", "row_refresh_due"),
+        ("characters/ilse.md", "place_conflict"),
+        ("characters/ilse.md", "continuity_open"),
+    ]
+    # The same list, word for word where it matters, is what a distill that answers none of it is refused with.
+    with pytest.raises(rpg_state.RPGStateError) as error:
+        rpg_state.commit_distill(campaign, _distill(expected_continuity_revision=45))
+    refused = {(item["path"], item["rule"]) for item in error.value.extra["unreconciled"]}
+    assert refused == {(item["path"], item["rule"]) for item in ahead}
+    # So the first distill call can answer all of it.
+    answer = _distill(
+        expected_continuity_revision=45,
+        mutations=[
+            {
+                "path": "characters/ilse.md",
+                "ops": [
+                    {"op": "update_fields", "heading": "Core", "values": {"Home": "Harbour Row"}},
+                    {"op": "update_fields", "heading": "Depth", "values": {"Backstory": "grew up on the barge Heron."}},
+                ],
+            },
+            {
+                "path": "relationship_map.md",
+                "ops": [{"op": "set_cells", "key": ["Mira", "<->", "Ilse Varga"], "cells": {"Relation": "trusting"}}],
+            },
+        ],
+        card_refresh=["characters/ilse.md"],
+        continuity=[{"id": "audit-r3-1:C1", "resolution": "fixed", "reason": "Depth names the Heron."}],
+    )
+    assert rpg_state.commit_distill(campaign, answer)["ok"]
+
+
+def test_a_commit_with_nothing_waiting_says_nothing_more(campaign: Path) -> None:
+    _write(campaign, "characters/ilse.md", CARD)
+    result = rpg_state.commit_durable(campaign, _turn())
+    assert not result["full_distill_required"] and "distill_ahead" not in result
+    result = rpg_state.commit_durable(campaign, _turn("t-2", 1, boundary="full_distill"))
+    assert result["full_distill_required"] and "distill_ahead" not in result
+
+
+def test_a_retry_repeats_what_the_distill_needs(campaign: Path) -> None:
+    _behind_the_play(campaign)
+    sent = _turn("t-45", 44)
+    first = rpg_state.commit_durable(campaign, sent)
+    again = rpg_state.commit_durable(campaign, sent)
+    assert again["idempotent"] and again["distill_ahead"] == first["distill_ahead"]
+
+
+def test_a_preview_that_fails_leaves_the_commit_standing(campaign: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import continuity
+    import hook_failures
+
+    def broken(*args, **kwargs):
+        raise KeyError("a line of the campaign")
+
+    _behind_the_play(campaign)
+    monkeypatch.setattr(continuity, "open_findings", broken)
+    result = rpg_state.commit_durable(campaign, _turn("t-45", 44))
+    assert result["ok"] and result["continuity_revision"] == 45
+    assert "continuity_open" not in [item["rule"] for item in result["distill_ahead"]]
+    record = (campaign / hook_failures.FILE).read_text(encoding="utf-8")
+    assert "distill preview" in record and "a line of the campaign" not in record

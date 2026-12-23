@@ -3,7 +3,9 @@
 Each subcommand reads one hook event (JSON on standard input, camelCase
 fields) and prints one JSON object on standard output. It never raises and
 never blocks a model call: a failing hook must not cost the Player a prompt or
-a reply, so it prints `{}` when it has nothing to add.
+a reply, so it prints `{}` when it has nothing to add. A capsule that could not
+be built is replaced by the files to read instead, and every failed step is
+counted in the campaign's runtime folder (`hook_failures.py`).
 
     session-start   SessionStart: in a workspace that holds a RePoG campaign,
                     a notice that names the play skill, the engine folder, and
@@ -34,6 +36,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
+import hook_failures
 import launcher
 
 
@@ -55,7 +58,7 @@ NOTICE = (
 def _event() -> dict[str, Any]:
     try:
         raw = sys.stdin.buffer.read()
-        value = json.loads(raw.decode("utf-8-sig") or "{}")
+        value = json.loads(raw.decode("utf-8-sig", errors="replace") or "{}")
     except Exception:
         return {}
     return value if isinstance(value, dict) else {}
@@ -124,12 +127,11 @@ def session_start(event: dict[str, Any]) -> dict[str, Any]:
     campaign = find_campaign(event)
     if campaign is None:
         return {}
-    try:
+    # Without the reset the next capsule may only be a delta.
+    with hook_failures.recorded(campaign, "capsule reset"):
         import scene_capsule
 
         scene_capsule.reset(campaign, _conversation(event))
-    except Exception:
-        pass  # an unwritable runtime folder only means the next capsule may be a delta
     return _inject(notice())
 
 
@@ -147,7 +149,7 @@ def first_call(campaign: Path, event: dict[str, Any]) -> bool:
     digest = hashlib.sha256((text if isinstance(text, str) else "").encode("utf-8")).hexdigest()[:16]
     invocation = _int_or_none(event.get("invocationNum"))
 
-    path = repog_runtime.runtime_dir(campaign) / STATE_FILE
+    path = campaign / repog_runtime.RUNTIME_DIR / STATE_FILE
     state = repog_runtime.read_json(path, {})
     conversations: dict[str, Any] = {}
     if isinstance(state, dict) and isinstance(state.get("conversations"), dict):
@@ -177,15 +179,18 @@ def pre_invocation(event: dict[str, Any]) -> dict[str, Any]:
     settings = repog_runtime.runtime_settings(campaign)
     if settings.get("scene_capsule") != "on":
         return {}
-    import scene_capsule
-
     text = event.get("lastUserInput")
-    capsule = scene_capsule.build_capsule(
-        campaign,
-        text if isinstance(text, str) else "",
-        session_id=_conversation(event),
-        settings=settings,
-    )
+    try:
+        import scene_capsule
+
+        capsule = scene_capsule.build_capsule(
+            campaign,
+            text if isinstance(text, str) else "",
+            session_id=_conversation(event),
+            settings=settings,
+        )
+    except Exception as error:
+        capsule = hook_failures.capsule_failed(campaign, error)
     return _inject(capsule)
 
 
@@ -200,10 +205,15 @@ def main(argv: list[str] | None = None) -> int:
     handler = HANDLERS.get(args[0]) if args else None
     result: dict[str, Any] = {}
     if handler is not None:
+        event = _event()
         try:
-            result = handler(_event())
-        except Exception:
-            result = {}  # hooks stay silent on failure; the turn goes on
+            result = handler(event)
+        except Exception as error:  # the turn goes on, but never as if nothing had happened
+            campaign = hook_failures.folder(*_candidates(event))
+            what = hook_failures.note(campaign, f"{args[0]} hook", error)
+            # Later model calls of the same message have the text already.
+            if campaign is not None and handler is pre_invocation and not event.get("invocationNum"):
+                result = _inject(hook_failures.CAPSULE_FAILED.format(account=what))
     try:
         _emit(result)
     except Exception:

@@ -36,13 +36,16 @@ CLI:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
+import edition
+from file_transaction import same_file_key
 from repog_runtime import (
     RUNTIME_DIR,
     block_scalars,
@@ -102,6 +105,24 @@ def _closed(campaign: Path) -> dict[str, dict[str, Any]]:
     return {str(item.get("id")): item for item in items if isinstance(item, dict)} if isinstance(items, list) else {}
 
 
+def _text(value: Any) -> str:
+    """One line of text from a findings file. A model wrote it, so anything may stand there, half an emoji too."""
+
+    return "" if value is None else " ".join(str(value).encode("utf-8", "replace").decode("utf-8").split())
+
+
+def _files(campaign: Path, value: Any) -> list[str]:
+    """The campaign-relative files a finding names, also where it writes them whole, or one without a list."""
+
+    found = []
+    for item in [value] if isinstance(value, str) else value if isinstance(value, list) else []:
+        path = Path(_text(item).replace("\\", "/")) if isinstance(item, str) else None
+        if path is not None and path.name:
+            base = next((base for base in (campaign.resolve(), Path(campaign.name)) if path.is_relative_to(base)), Path())
+            found.append(path.relative_to(base).as_posix())
+    return found
+
+
 def staged_audits(campaign: Path) -> list[dict[str, Any]]:
     """Every findings file the auditor wrote, oldest first; unreadable files are skipped."""
 
@@ -111,7 +132,7 @@ def staged_audits(campaign: Path) -> list[dict[str, Any]]:
         data = read_json(path, None)
         if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
             continue
-        audit_id = str(data.get("audit_id") or path.stem)
+        audit_id = _text(data.get("audit_id") or path.stem)
         found.append({"audit_id": audit_id, "base_revision": data.get("base_revision"), "findings": data["findings"],
                       "mtime": path.stat().st_mtime})
     return sorted(found, key=lambda item: item["mtime"])
@@ -122,20 +143,24 @@ def open_findings(campaign: Path) -> list[dict[str, Any]]:
 
     closed = _closed(Path(campaign))
     found = []
+    named: set[str] = set()
     for audit in staged_audits(Path(campaign)):
         for position, item in enumerate(audit["findings"][:MAX_FINDINGS]):
             if not isinstance(item, dict):
                 continue
-            finding_id = f"{audit['audit_id']}:{item.get('id') or position + 1}"
+            said = {key: _text(item.get(key)) for key in ("issue", "canonical", "fix")}
+            if not any(said.values()):
+                continue
+            finding_id = f"{audit['audit_id']}:{_text(item.get('id')) or position + 1}"
+            if finding_id in named:  # two findings under one id would be closed as one
+                finding_id += f"-{position + 1}"
+            named.add(finding_id)
             if finding_id in closed:
                 continue
-            paths = [str(path) for path in item.get("paths", []) if isinstance(path, str)]
             found.append({
                 "id": finding_id,
-                "paths": paths,
-                "issue": str(item.get("issue", "")).strip(),
-                "canonical": str(item.get("canonical", "")).strip(),
-                "fix": str(item.get("fix", "")).strip(),
+                "paths": _files(Path(campaign), item.get("paths")),
+                **said,
                 "staged_at": audit["mtime"],
             })
     return found
@@ -164,6 +189,14 @@ def audit_due(campaign: Path) -> bool:
     if interval <= 0 or revision <= 0 or running(campaign):
         return False
     return revision - last_audit_revision(campaign) >= interval
+
+
+def due_line(campaign: Path, revision: int) -> str:
+    """How this edition asks for an audit that is due."""
+
+    return edition.CONTINUITY_DUE.format(
+        revision=revision, last=last_audit_revision(campaign), command=edition.helper_command("continuity")
+    )
 
 
 def build_packet(campaign: Path) -> dict[str, Any]:
@@ -212,13 +245,17 @@ def _changed_since(root: Path | None, finding: dict[str, Any]) -> bool:
 
     if root is None:
         return False
-    for relative in finding["paths"]:
-        try:
-            if (root / relative).stat().st_mtime > float(finding.get("staged_at", 0)):
-                return True
-        except OSError:
-            continue
+    keys = _keys(finding["paths"])
+    for folder in {(root / relative).parent for relative in finding["paths"]}:
+        with contextlib.suppress(OSError):
+            for path in folder.iterdir():
+                if same_file_key(path.relative_to(root).as_posix()) in keys and path.stat().st_mtime > float(finding.get("staged_at", 0)):
+                    return True
     return False
+
+
+def _keys(paths: Iterable[str]) -> set[str]:
+    return {same_file_key(path) for path in paths}  # a finding may spell a file otherwise than the disk does
 
 
 def parse_resolutions(
@@ -247,7 +284,7 @@ def parse_resolutions(
         if (
             resolution == "fixed"
             and finding["paths"]
-            and not set(finding["paths"]) & mutated
+            and not _keys(finding["paths"]) & _keys(mutated)
             and not _changed_since(root, finding)
         ):
             return [], (

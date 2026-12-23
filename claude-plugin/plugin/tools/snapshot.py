@@ -12,6 +12,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import plain_yaml
 from file_transaction import FileTransactionError, JOURNAL_DIR, LOCK_FILE, campaign_lock, target_path
 
 
@@ -45,7 +46,7 @@ def _yaml_top_values(text: str) -> dict[str, str]:
     for line in text.splitlines():
         match = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*):\s*(.*?)\s*$", line)
         if match:
-            values[match.group(1)] = match.group(2).strip().strip("'\"`")
+            values[match.group(1)] = plain_yaml.scalar(match.group(2))
     return values
 
 

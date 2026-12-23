@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -13,6 +15,7 @@ from pathlib import Path
 import pytest
 
 import hook_entry
+import hook_failures
 
 
 PLUGIN = Path(__file__).resolve().parents[1] / "plugin"
@@ -300,20 +303,379 @@ def test_plugin_files_stay_within_the_directory_limits() -> None:
     assert oversized == []
 
 
-@pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
-def test_a_cached_interpreter_that_left_path_is_probed_again(tmp_path: Path) -> None:
-    data = tmp_path / "plugin-data"
-    data.mkdir()
-    (data / "python-command").write_bytes(b"repog-no-such-python-3")
-    probe = subprocess.run(
-        [SH, "-c", '. "$1"; printf "%s" "$PY"', "sh", str(PLUGIN / "scripts" / "hook-python.sh")],
+REAL_PYTHON = f'exec "{Path(sys.executable).as_posix()}" "$@"'
+
+
+def _fake_python(folder: Path, name: str, body: str) -> None:
+    folder.mkdir(exist_ok=True)
+    path = folder / name
+    path.write_bytes(f"#!/bin/sh\n{body}\n".encode("ascii"))
+    path.chmod(0o755)
+
+
+def _launch(tmp_path: Path, *args: str, fakes: Path) -> subprocess.CompletedProcess[bytes]:
+    path = os.pathsep.join([str(fakes), str(Path(sys.executable).parent), os.environ["PATH"]])
+    return subprocess.run(
+        [SH, str(PLUGIN / "scripts" / "repog.sh"), *args],
+        input=b'{"kind": "from-stdin"}',
         capture_output=True,
-        env={**os.environ, "CLAUDE_PLUGIN_DATA": str(data), "CLAUDE_PLUGIN_ROOT": str(PLUGIN)},
+        env={**os.environ, "PATH": path},
+        cwd=str(tmp_path),
         timeout=60,
     )
-    chosen = probe.stdout.decode("ascii")
-    assert chosen and chosen != "repog-no-such-python-3"
-    assert (data / "python-command").read_bytes().decode("ascii") == chosen
+
+
+@pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
+@pytest.mark.parametrize("stub", ["exit 1", "exit 126", "echo pyenv: python3: command not found >&2; exit 127"])
+def test_the_launcher_passes_a_python_that_cannot_start_and_keeps_the_input(tmp_path: Path, stub: str) -> None:
+    fakes = tmp_path / "fakes"
+    _fake_python(fakes, "python3", stub)
+    # The next candidate still gets the whole input, and its own exit status counts.
+    _fake_python(fakes, "python", REAL_PYTHON)
+    result = _launch(tmp_path, "rpg_state", str(tmp_path / "missing"), "commit-durable", "--input-file", "-", fakes=fakes)
+    answer = json.loads(result.stdout)
+    assert result.returncode == 2 and answer["ok"] is False
+    assert answer["failure_category"] == "campaign_invalid", answer
+
+
+@pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
+def test_the_launcher_starts_python_once_for_a_working_helper(campaign: Path, tmp_path: Path) -> None:
+    fakes = tmp_path / "fakes"
+    _fake_python(fakes, "python3", f'echo start >> "{(tmp_path / "starts").as_posix()}"\n{REAL_PYTHON}')
+    result = _launch(tmp_path, "rpg_state", str(campaign), "template", "--kind", "checkpoint", fakes=fakes)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "starts").read_text(encoding="ascii").split() == ["start"]
+
+
+@pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
+def test_the_launcher_needs_no_standard_input(campaign: Path) -> None:
+    command = [SH, "-c", 'sh "$1" rpg_state "$2" template --kind checkpoint <&-', "sh"]
+    result = subprocess.run(
+        [*command, (PLUGIN / "scripts" / "repog.sh").as_posix(), campaign.as_posix()], capture_output=True, timeout=60
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["payload"]["expected_continuity_revision"] == 0
+
+
+@pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
+def test_the_launcher_asks_an_old_python_only_once(campaign: Path, tmp_path: Path) -> None:
+    code = "import runpy, sys; sys.version_info = (3, 9, 6); runpy.run_path(sys.argv[1])"
+    assert subprocess.run([sys.executable, "-c", code, str(PLUGIN / "tools" / "start.py")]).returncode == 86
+    fakes = tmp_path / "fakes"
+    _fake_python(fakes, "python3", f'echo old >> "{(tmp_path / "starts").as_posix()}"\nexit 86')
+    _fake_python(fakes, "python", REAL_PYTHON)
+    result = _launch(tmp_path, "rpg_state", str(campaign), "template", "--kind", "checkpoint", fakes=fakes)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "starts").read_text(encoding="ascii").split() == ["old"]
+
+
+@pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
+def test_the_launcher_skips_the_store_alias_but_not_a_real_python_after_it(campaign: Path, tmp_path: Path) -> None:
+    store, fakes = tmp_path / "WindowsApps", tmp_path / "with space"
+    _fake_python(store, "python3", f'echo store >> "{(tmp_path / "starts").as_posix()}"\nexit 1')
+    _fake_python(fakes, "python3", f'echo real >> "{(tmp_path / "starts").as_posix()}"\n{REAL_PYTHON}')
+    path = os.pathsep.join([str(store), str(fakes), os.environ["PATH"]])
+    result = subprocess.run(
+        [SH, str(PLUGIN / "scripts" / "repog.sh"), "rpg_state", str(campaign), "template", "--kind", "checkpoint"],
+        capture_output=True, env={**os.environ, "PATH": path}, cwd=str(tmp_path), timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "starts").read_text(encoding="ascii").split() == ["real"]
+
+
+SAVE = {
+    "operation_id": "t-1",
+    "expected_continuity_revision": 0,
+    "boundary": "ordinary",
+    "cause": "The Witness calmed down.",
+    "resume_impact": "Keep it.",
+    "changes": [{"id": "c", "kind": "npc_state", "established_delta": "Calm now.", "owners": ["characters/witness.md"]}],
+    "mutations": [
+        {"path": "characters/witness.md", "ops": [{"op": "replace_section", "heading": "Current State", "text": "Calm."}]}
+    ],
+}
+
+
+def _saved(campaign: Path) -> bool:
+    return "continuity_revision: 1" in (campaign / "current_state.yaml").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
+@pytest.mark.parametrize("name", ["TERM", "HUP"])
+def test_a_stopped_launcher_takes_its_helper_with_it(campaign: Path, tmp_path: Path, name: str) -> None:
+    """A save that was called off must not land a moment later."""
+
+    (tmp_path / "payload.json").write_text(json.dumps(SAVE), encoding="utf-8")
+    script = (
+        'input() { while [ ! -f go ]; do sleep 0.1; done; cat payload.json; }\n'
+        'input | sh "$1" rpg_state campaign commit-durable --input-file - >answer.json 2>/dev/null &\n'
+        "launcher=$!\n"
+        f'[ -n "$2" ] && {{ sleep 1; kill -{name} "$launcher"; sleep 0.5; }}\n'
+        ": >go\n"
+        "wait\n"
+        "sleep 0.5\n"
+    )
+
+    def run(stop: str) -> bool:
+        (tmp_path / "go").unlink(missing_ok=True)
+        command = [SH, "-c", script, "sh", (PLUGIN / "scripts" / "repog.sh").as_posix(), stop]
+        subprocess.run(command, capture_output=True, cwd=str(tmp_path), timeout=60)
+        return _saved(campaign)
+
+    assert not run("stop")
+    assert run("")  # and the same save lands when nothing stops it
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows sends no such signals")
+@pytest.mark.parametrize("name", ["SIGINT", "SIGQUIT"])
+def test_a_key_that_stops_the_launcher_stops_its_helper_too(campaign: Path, name: str) -> None:
+    """A shell without job control starts its helper deaf to both keys, so the launcher has to pass them on."""
+
+    command = [SH, str(PLUGIN / "scripts" / "repog.sh"), "rpg_state", str(campaign), "commit-durable", "--input-file", "-"]
+    launcher = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    time.sleep(1)
+    launcher.send_signal(getattr(signal, name))
+    launcher.communicate(json.dumps(SAVE).encode("utf-8"), timeout=60)
+    assert launcher.returncode and not _saved(campaign)
+
+
+@pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
+def test_the_launcher_reports_a_missing_python_and_a_bad_helper(tmp_path: Path) -> None:
+    fakes = tmp_path / "fakes"
+    for name in ("python3", "python", "py"):
+        _fake_python(fakes, name, "exit 1")
+    missing = _launch(tmp_path, "rpg_state", "--help", fakes=fakes)
+    assert missing.returncode == 127 and json.loads(missing.stdout)["failure_category"] == "python_missing"
+    for name in ("no_such_helper", "../evil", ""):
+        bad = _launch(tmp_path, name, fakes=fakes)
+        assert bad.returncode == 2 and json.loads(bad.stdout)["failure_category"] == "helper_invalid"
+
+
+# ---------------------------------------------------------------------------
+# A step that breaks is counted and told, never passed over in silence
+# ---------------------------------------------------------------------------
+
+
+def _failures(campaign: Path) -> dict:
+    return json.loads((campaign / ".repog-runtime" / "hook_failures.json").read_text(encoding="utf-8"))
+
+
+def _broken(*args, **kwargs):
+    raise KeyError("a line of the campaign")
+
+
+def test_a_capsule_that_cannot_be_built_says_so_and_tells_the_user_once(
+    campaign: Path, tmp_path: Path, capsysbinary, monkeypatch
+) -> None:
+    import scene_capsule
+
+    monkeypatch.setattr(scene_capsule, "_load_notes", _broken)
+    event = {"cwd": str(tmp_path), "session_id": "s-1", "prompt": "I wait."}
+    answers = [json.loads(_run("prompt", event, capsysbinary, monkeypatch)) for _ in range(3)]
+    for answer in answers:
+        context = answer["hookSpecificOutput"]["additionalContext"]
+        assert context.startswith("RePoG capsule failed (KeyError at ")
+        assert "current_state.yaml" in context and "knowledge_boundaries.md" in context
+        assert "a line of the campaign" not in json.dumps(answer)
+    # The first failure may be a passing one; the second is told, and only once.
+    assert ["systemMessage" in answer for answer in answers] == [False, True, False]
+    assert "scene capsule: KeyError" in answers[1]["systemMessage"]
+    (entry,) = _failures(campaign).values()
+    assert entry["count"] == 3 and entry["told"] is True
+    assert "a line of the campaign" not in (campaign / ".repog-runtime" / "hook_failures.json").read_text(encoding="utf-8")
+
+
+def test_a_capsule_section_that_cannot_be_read_is_counted(campaign: Path, tmp_path: Path, capsysbinary, monkeypatch) -> None:
+    import scene_capsule
+
+    monkeypatch.setattr(scene_capsule, "_place_lines", _broken)
+    out = _run("prompt", {"cwd": str(tmp_path), "session_id": "s-1", "prompt": "I wait."}, capsysbinary, monkeypatch)
+    assert "[place] could not be read this turn." in json.loads(out)["hookSpecificOutput"]["additionalContext"]
+    assert [key.split(":")[0] for key in _failures(campaign)] == ["capsule place"]
+
+
+def test_one_fault_that_meets_two_people_counts_once(campaign: Path, tmp_path: Path, capsysbinary, monkeypatch) -> None:
+    import scene_capsule
+
+    state = (campaign / "current_state.yaml").read_text(encoding="utf-8")
+    present = state.replace("  present_npcs: []", "  present_npcs: [Witness, Courier]")
+    assert present != state
+    (campaign / "current_state.yaml").write_text(present, encoding="utf-8")
+    monkeypatch.setattr(scene_capsule, "_member_block", _broken)
+    out = _run("prompt", {"cwd": str(tmp_path), "session_id": "s-1", "prompt": "I wait."}, capsysbinary, monkeypatch)
+    assert out.count(b"could not be read this turn") == 2 and "systemMessage" not in json.loads(out)
+    assert [entry["count"] for entry in _failures(campaign).values()] == [1]
+
+
+def test_waiting_for_another_save_is_no_failure(campaign: Path, tmp_path: Path, capsysbinary, monkeypatch) -> None:
+    import curation
+    import rpg_state
+
+    def fail(category: str):
+        def commit(*args, **kwargs):
+            raise rpg_state.RPGStateError(category, "another save holds the campaign")
+
+        return commit
+
+    monkeypatch.setattr(curation, "list_staged", lambda campaign: [Path("fold.json")])
+    event = {"cwd": str(tmp_path), "session_id": "s-1", "prompt": "I wait."}
+    monkeypatch.setattr(rpg_state, "commit_curation", fail("transaction_busy"))
+    for _ in range(3):
+        assert "systemMessage" not in json.loads(_run("prompt", event, capsysbinary, monkeypatch))
+    assert not (campaign / ".repog-runtime" / "hook_failures.json").exists()
+    monkeypatch.setattr(rpg_state, "commit_curation", fail("recovery_required"))
+    told = ["systemMessage" in json.loads(_run("prompt", event, capsysbinary, monkeypatch)) for _ in range(2)]
+    assert told == [False, True]
+
+
+def test_every_failing_step_is_named_before_it_counts_as_told(campaign: Path) -> None:
+    steps = ["one", "two", "three", "four", "five"]
+    for step in steps * 2:
+        hook_failures.note(campaign, step, KeyError("x"))
+    notices = [hook_failures.notice(campaign) for _ in range(3)]
+    assert [sum(f"{step}: KeyError" in text for step in steps) for text in notices] == [3, 2, 0] and notices[2] == ""
+
+
+def test_a_failure_of_last_month_or_a_damaged_entry_says_nothing_about_today(campaign: Path) -> None:
+    path = campaign / hook_failures.FILE
+    hook_failures.note(campaign, "scene capsule", KeyError("x"))
+    ((key, entry),) = _failures(campaign).items()
+    path.write_text(
+        json.dumps(
+            {
+                key: {**entry, "count": "many"},
+                "old: KeyError": {**entry, "count": 9, "last": "2020-01-01T00:00:00Z"},
+                "undated: KeyError": {"count": 9},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert hook_failures.notice(campaign) == "" and hook_failures.repeated(campaign) == []
+    hook_failures.note(campaign, "scene capsule", KeyError("x"))
+    assert {name: held["count"] for name, held in _failures(campaign).items()} == {key: 1}
+
+
+def test_hooks_that_fail_at_the_same_time_leave_a_whole_record(campaign: Path) -> None:
+    """The prompt hook and the background Stop hook may both be writing it."""
+
+    hook_failures.note(campaign, "earlier", KeyError("x"))
+    code = (
+        "import sys, pathlib; sys.path.insert(0, sys.argv[1]); import hook_failures\n"
+        "for _ in range(25): hook_failures.note(pathlib.Path(sys.argv[2]), sys.argv[3], KeyError('x'))"
+    )
+    writers = [
+        subprocess.Popen([sys.executable, "-B", "-c", code, str(PLUGIN / "tools"), str(campaign), f"step {number}"])
+        for number in range(3)
+    ]
+    while any(writer.poll() is None for writer in writers):
+        with contextlib.suppress(OSError):  # not there for a moment is fine; half a record is not
+            _failures(campaign)
+    assert any(key.startswith("earlier") for key in _failures(campaign))
+    assert not list((campaign / ".repog-runtime").glob("*.tmp"))
+
+
+def test_a_failing_lint_does_not_cost_the_names_and_is_told_at_the_next_prompt(
+    campaign: Path, tmp_path: Path, capsysbinary, monkeypatch
+) -> None:
+    import presentation_lint
+
+    monkeypatch.setattr(presentation_lint, "lint_reply", _broken)
+    transcript = _transcript(tmp_path, "I wait at the dock.", "The Witness looks up.")
+    event = {"cwd": str(tmp_path), "session_id": "s-2", "transcript_path": str(transcript)}
+    for _ in range(2):
+        assert _run("stop", event, capsysbinary, monkeypatch) == b""
+    answer = json.loads(_run("prompt", {**event, "prompt": "I wait."}, capsysbinary, monkeypatch))
+    assert "Witness (mentioned)" in answer["hookSpecificOutput"]["additionalContext"]
+    assert "presentation lint: KeyError" in answer["systemMessage"]
+
+
+def test_a_guard_that_cannot_decide_refuses(campaign: Path, tmp_path: Path, capsysbinary, monkeypatch) -> None:
+    import curation
+
+    monkeypatch.setattr(curation, "is_staging_path", _broken)
+    staging = str(campaign / ".repog-runtime" / "curation" / "fold-2.json")
+    event = {"cwd": str(tmp_path), "agent_type": "repog:repog-curator", "tool_name": "Write", "tool_input": {"file_path": staging}}
+    decision = json.loads(_run("pretool", event, capsysbinary, monkeypatch))["hookSpecificOutput"]
+    assert decision["permissionDecision"] == "deny"
+    assert [key.split(":")[0] for key in _failures(campaign)] == ["write guard"]
+
+
+@pytest.mark.parametrize(
+    ("agent", "tail", "refused"),
+    [
+        ("repog:repog-curator", b', "tool_input": {"file_', True),  # cut off
+        ("repog:repog-continuity-auditor", b', "tool_input": {"content": "\xff', True),
+        ("general-purpose", b', "tool_input": {"content": "about repog-curator', False),
+        ("", b', "tool_input": {"content": "the \\"agent_type\\": \\"repog-curator\\" field', False),
+    ],
+)
+def test_a_guard_that_cannot_read_the_event_refuses_its_two_agents_only(
+    capsysbinary, monkeypatch, agent: str, tail: bytes, refused: bool
+) -> None:
+    head = b'{"tool_name": "Write"' + (f', "agent_type": "{agent}"'.encode("ascii") if agent else b"")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(head + tail), encoding="utf-8"))
+    assert hook_entry.main(["pretool"]) == 0
+    assert (b'"permissionDecision": "deny"' in capsysbinary.readouterr().out) is refused
+
+
+@pytest.mark.parametrize("place", ["x" * 5000, "a\0b", 7, None])
+def test_a_guard_that_cannot_look_for_the_campaign_refuses(capsysbinary, monkeypatch, tmp_path: Path, place: object) -> None:
+    monkeypatch.chdir(tmp_path)
+    call = {"tool_name": "Write", "tool_input": {"file_path": str(tmp_path / "note.md")}}
+    answer = _run("pretool", {**call, "cwd": place, "agent_type": "repog:repog-curator"}, capsysbinary, monkeypatch)
+    assert json.loads(answer)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert _run("pretool", {**call, "cwd": place}, capsysbinary, monkeypatch) == b""
+
+
+def test_a_transcript_that_cannot_be_read_is_counted_without_the_lint(
+    campaign: Path, tmp_path: Path, capsysbinary, monkeypatch
+) -> None:
+    """The lint reads the same transcript, and with it off nobody noticed."""
+
+    profile = campaign / "play_profile.yaml"
+    profile.write_text(profile.read_text(encoding="utf-8") + "runtime:\n  presentation_lint: off\n", encoding="utf-8")
+    transcript = _transcript(tmp_path, "I wait at the dock.", "The Witness looks up.")
+    transcript.write_text(transcript.read_text(encoding="utf-8") + '{"type": "assistant", "message": "odd"}\n', encoding="utf-8")
+    event = {"cwd": str(tmp_path), "session_id": "s-2", "transcript_path": str(transcript)}
+    assert _run("stop", event, capsysbinary, monkeypatch) == b""
+    assert [key.split(":")[0] for key in _failures(campaign)] == ["reply transcript"]
+
+
+def test_a_damaged_letter_does_not_cost_the_capsule(campaign: Path, tmp_path: Path, capsysbinary, monkeypatch) -> None:
+    event = json.dumps({"cwd": str(tmp_path), "session_id": "s-1", "prompt": "Witness?"}).encode("ascii")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(event.replace(b"?", b"\xff")), encoding="utf-8"))
+    assert hook_entry.main(["prompt"]) == 0
+    assert "Witness (mentioned)" in json.loads(capsysbinary.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+
+
+@pytest.mark.skipif(SH is None, reason="needs a POSIX sh")
+def test_the_guard_script_refuses_without_python_but_never_stops_the_main_session(campaign: Path, tmp_path: Path) -> None:
+    fakes = tmp_path / "fakes"
+    for name in ("python3", "python", "py"):
+        _fake_python(fakes, name, "exit 1")
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(tmp_path), "PATH": os.pathsep.join([str(fakes), os.environ["PATH"]])}
+
+    def guard(event: dict) -> bytes:
+        return subprocess.run(
+            [SH, str(PLUGIN / "scripts" / "pretool-guard.sh")],
+            input=json.dumps(event).encode("utf-8"), capture_output=True, env=env, cwd=str(tmp_path), timeout=60,
+        ).stdout
+
+    note = {"file_path": str(campaign / "characters" / "witness.md"), "content": 'the "agent_type": "repog-curator" field'}
+    call = {"cwd": str(tmp_path), "tool_name": "Write", "tool_input": note}
+    refused = json.loads(guard({**call, "agent_type": "repog:repog-curator"}))["hookSpecificOutput"]
+    assert refused["permissionDecision"] == "deny"
+    # The main session only writes about the curator.
+    assert guard(call) == b""
+    assert guard({**call, "agent_type": "general-purpose"}) == b""
+
+
+def test_a_hook_whose_modules_do_not_load_still_speaks(campaign: Path, tmp_path: Path, capsysbinary, monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "repog_runtime", None)  # as if the file were damaged
+    answer = json.loads(_run("prompt", {"cwd": str(tmp_path), "prompt": "I wait."}, capsysbinary, monkeypatch))
+    assert "RePoG capsule failed (ModuleNotFoundError" in answer["hookSpecificOutput"]["additionalContext"]
+    assert _run("stop", {"cwd": str(tmp_path)}, capsysbinary, monkeypatch) == b""
+    assert sorted(key.split(":")[0] for key in _failures(campaign)) == ["prompt hook", "stop hook"]
 
 
 def test_stop_hook_reads_a_transcript_named_from_the_home_folder(

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import rpg_state
 
-TEMPLATE = Path(__file__).resolve().parents[1] / "plugin" / "templates" / "campaign"
+TEMPLATE = Path(rpg_state.__file__).resolve().parents[1] / "templates" / "campaign"
 AXES = ["Survey", "Tidecraft", "Listening", "Nerve", "Barter", "Hands"]
 
 

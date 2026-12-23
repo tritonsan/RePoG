@@ -1,7 +1,8 @@
 # Continuity Audit, Run By The GM
 
-Load when the capsule shows `[continuity] audit due`, before the next full
-distill call. This install has no separate auditor agent, so you run the audit
+Load when a commit lists `continuity_audit_due` under `distill_ahead`, or the
+capsule shows `[continuity] audit due`, before the next full distill call.
+This install has no separate auditor agent, so you run the audit
 yourself, as a read-only pass: it changes no campaign file. The fixes go
 through the distill that follows, as the Distill workflow's Continuity Audit
 section says.

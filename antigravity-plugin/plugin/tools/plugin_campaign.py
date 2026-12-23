@@ -1,11 +1,11 @@
-"""Create a blank RePoG campaign folder for the Antigravity plugin.
+"""Create a blank RePoG campaign folder for a plugin.
 
 The plugin keeps the engine in its install folder and each campaign in the
-player's own workspace folder.  ``init`` copies the bundled blank campaign
-template into ``<project>/campaign`` and, when it is missing, adds one small
-workspace rule (``.agents/rules/repog.md``) that points every later
-conversation in that folder at RePoG.  It never overwrites an existing file or
-campaign; a rule file that already exists is reported under ``skipped``.
+player's own project folder.  ``init`` copies the bundled blank campaign
+template into ``<project>/campaign`` and, when they are missing, adds the
+small files that make the host treat the folder as a RePoG campaign
+(``edition.PROJECT_FILES``).  It never overwrites an existing file or
+campaign; a project file that already exists is reported under ``skipped``.
 """
 
 from __future__ import annotations
@@ -18,26 +18,11 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import edition
+
 sys.dont_write_bytecode = True
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "campaign"
-
-# An always-on rule in the workspace's own `.agents/rules/` applies to this
-# folder only, so the installed plugin adds nothing to other workspaces.
-WORKSPACE_RULE = """---
-trigger: always_on
----
-
-# RePoG Campaign
-
-This folder holds a RePoG campaign created by the RePoG plugin. Before
-replying, read the RePoG `play` skill in full unless its text is already in
-this conversation, then follow it. If that skill is not available, tell the
-user that this campaign needs the RePoG plugin enabled.
-
-`campaign/` is the campaign's only memory. Never record player, companion, or
-user facts in this file or in any other memory.
-"""
 
 
 class CampaignError(Exception):
@@ -76,11 +61,10 @@ def init_campaign(project: Path, *, template: Path = TEMPLATE) -> dict[str, Any]
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
-    # The campaign is complete at this point; the rule only helps
-    # Antigravity, so one that exists already or cannot be written is skipped.
+    # The campaign is complete at this point; the project files only help the
+    # host, so one that exists already or cannot be written is skipped.
     created, skipped = ["campaign/"], []
-    project_files = ((".agents/rules/repog.md", WORKSPACE_RULE),)
-    for relative, text in project_files:
+    for relative, text in edition.PROJECT_FILES.items():
         path = project / relative
         try:
             path.parent.mkdir(parents=True, exist_ok=True)

@@ -2,7 +2,8 @@
 
 Each subcommand reads one hook event (JSON on standard input), does its work,
 and prints only what Claude Code expects. It never raises and never blocks:
-a failing hook must not cost the Player a prompt or a reply.
+a failing hook must not cost the Player a prompt or a reply. What failed is
+counted by `hook_failures`, and a prompt whose capsule failed says so.
 
     prompt         UserPromptSubmit: apply settled staged curation, then emit
                    the scene capsule as hidden `additionalContext`.
@@ -12,7 +13,7 @@ a failing hook must not cost the Player a prompt or a reply.
                    compaction or a resume, also print the accepted style
                    samples and the locked persistence order.
     pretool        PreToolUse: confine the repog-curator agent to its one
-                   staging file.
+                   staging file; a check that fails refuses the write.
 
 JSON output is ASCII (`ensure_ascii`), so no console code page can corrupt a
 name in the capsule. The SessionStart notice is plain UTF-8 text, printed
@@ -25,9 +26,13 @@ stores positions and flags (`order_last.json`), never the reply's text.
 from __future__ import annotations
 
 import json
+import os
+import re
 import sys
 from pathlib import Path
 from typing import Any, Callable
+
+import hook_failures
 
 
 # Claude Code caps injected context at 10,000 characters; stay under it.
@@ -52,10 +57,15 @@ AUDITOR_DENIAL = (
 
 def _event() -> dict[str, Any]:
     try:
-        raw = sys.stdin.buffer.read()
-        value = json.loads(raw.decode("utf-8-sig") or "{}")
+        raw = sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
     except Exception:
         return {}
+    try:
+        value = json.loads(raw or "{}")
+    except ValueError:
+        # Cut off or damaged: the write guard still has to know whose call it is.
+        agent = re.search(r'"agent_type"\s*:\s*"([^"]*)"', raw)
+        return {"agent_type": agent.group(1)} if agent else {}
     return value if isinstance(value, dict) else {}
 
 
@@ -69,10 +79,18 @@ def _print_text(text: str) -> None:
     sys.stdout.flush()
 
 
+def _folder(event: dict[str, Any]) -> Path | None:
+    return hook_failures.folder(event.get("cwd"), os.environ.get("CLAUDE_PROJECT_DIR"))
+
+
 def _utc_now() -> str:
     import datetime as dt
 
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _context(text: str) -> dict[str, Any]:
+    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text[:MAX_CONTEXT]}}
 
 
 def _ready_campaign(event: dict[str, Any]) -> tuple[Path | None, dict[str, str]]:
@@ -112,28 +130,32 @@ def prompt(event: dict[str, Any]) -> None:
     if campaign is None:
         return
     if settings.get("boundary_curator") == "background":
-        try:
+        # A waiting proposal is retried on the next prompt.
+        with hook_failures.recorded(campaign, "staged curation"):
             import curation
             import rpg_state
 
             if curation.list_staged(campaign):
-                _record_curation(campaign, rpg_state.commit_curation(campaign))
-        except Exception:
-            pass  # a waiting proposal is retried on the next prompt
-    if settings.get("scene_capsule") != "on":
-        return
-    import scene_capsule
+                try:
+                    _record_curation(campaign, rpg_state.commit_curation(campaign))
+                except rpg_state.RPGStateError as error:
+                    if error.category != "transaction_busy":  # another save is running, as it should
+                        raise
+    output: dict[str, Any] = {}
+    if settings.get("scene_capsule") == "on":
+        try:
+            import scene_capsule
 
-    text = scene_capsule.run_hook(event)
-    if text:
-        _emit(
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "UserPromptSubmit",
-                    "additionalContext": text[:MAX_CONTEXT],
-                }
-            }
-        )
+            text = scene_capsule.run_hook(event)
+        except Exception as error:
+            text = hook_failures.capsule_failed(campaign, error)
+        if text:
+            output = _context(text)
+    notice = hook_failures.notice(campaign)
+    if notice:
+        output["systemMessage"] = notice  # shown to the user, not to the model
+    if output:
+        _emit(output)
 
 
 def _last_turn(event: dict[str, Any]) -> dict[str, Any] | None:
@@ -142,12 +164,7 @@ def _last_turn(event: dict[str, Any]) -> dict[str, Any] | None:
     import repog_runtime
 
     transcript = event.get("transcript_path")
-    if not isinstance(transcript, str) or not transcript:
-        return None
-    try:
-        return repog_runtime.last_turn(transcript)
-    except Exception:
-        return None
+    return repog_runtime.last_turn(transcript) if isinstance(transcript, str) and transcript else None
 
 
 def _reply_text(event: dict[str, Any], turn: dict[str, Any] | None) -> str:
@@ -215,28 +232,27 @@ def stop(event: dict[str, Any]) -> None:
     campaign, settings = _ready_campaign(event)
     if campaign is None:
         return
-    turn = _last_turn(event)
-    try:
+    turn = None
+    with hook_failures.recorded(campaign, "reply transcript"):
+        turn = _last_turn(event)
+    with hook_failures.recorded(campaign, "reply order"):
         _record_order(campaign, event, settings, turn)
-    except Exception:
-        pass  # the record is advisory; the lint and the names still run
     if settings.get("presentation_lint") == "on":
-        try:
+        with hook_failures.recorded(campaign, "presentation lint"):
             import presentation_lint
 
             presentation_lint.run_hook(event)
-        except Exception:
-            pass
     session_id = event.get("session_id")
     if settings.get("scene_capsule") == "on" and isinstance(session_id, str) and session_id:
         # Names in this reply join the next capsule's cast even when the
         # Player's next message does not repeat them.
-        import scene_capsule
+        with hook_failures.recorded(campaign, "names in the reply"):
+            import scene_capsule
 
-        text = _reply_text(event, turn)
-        if text:
-            names = scene_capsule.names_in_text(campaign, text, settings=settings)
-            scene_capsule.remember_names(campaign, session_id, names)
+            text = _reply_text(event, turn)
+            if text:
+                names = scene_capsule.names_in_text(campaign, text, settings=settings)
+                scene_capsule.remember_names(campaign, session_id, names)
 
 
 def session_start(event: dict[str, Any]) -> None:
@@ -270,8 +286,8 @@ def session_start(event: dict[str, Any]) -> None:
                     session_id=session_id if isinstance(session_id, str) and session_id else "default",
                     settings=settings,
                 )
-            except Exception:  # the capsule is advisory: the next prompt brings one anyway
-                capsule = ""
+            except Exception as error:
+                capsule = hook_failures.capsule_failed(campaign, error)
             if capsule:
                 _print_text(capsule)
 
@@ -290,21 +306,26 @@ def _auditor_path(campaign: Path, path: str) -> bool:
     return target.parent == folder and target.suffix == ".json" and bool(continuity.AUDIT_ID_RE.match(target.stem))
 
 
+def _may_write(event: dict[str, Any], *, auditor: bool) -> bool:
+    import curation
+    import repog_runtime
+
+    campaign = repog_runtime.find_campaign(event.get("cwd"))
+    tool_input = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
+    path = tool_input.get("file_path")
+    if event.get("tool_name") != "Write" or campaign is None or not isinstance(path, str):
+        return False
+    return _auditor_path(campaign, path) if auditor else curation.is_staging_path(campaign, path)
+
+
 def pretool(event: dict[str, Any]) -> None:
     agent_type = str(event.get("agent_type") or "")
     auditor = AUDITOR_AGENT in agent_type
     if not auditor and CURATOR_AGENT not in agent_type:
         return
     allowed = False
-    if event.get("tool_name") == "Write":
-        import curation
-        import repog_runtime
-
-        campaign = repog_runtime.find_campaign(event.get("cwd"))
-        tool_input = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
-        path = tool_input.get("file_path")
-        if campaign is not None and isinstance(path, str):
-            allowed = _auditor_path(campaign, path) if auditor else curation.is_staging_path(campaign, path)
+    with hook_failures.recorded(_folder(event), "write guard"):  # a guard that cannot decide refuses
+        allowed = _may_write(event, auditor=auditor)
     if not allowed:
         _emit(
             {
@@ -330,10 +351,13 @@ def main(argv: list[str] | None = None) -> int:
     handler = HANDLERS.get(args[0]) if args else None
     if handler is None:
         return 0
+    event = _event()
     try:
-        handler(_event())
-    except Exception:
-        pass  # hooks stay silent on failure; the turn goes on
+        handler(event)
+    except Exception as error:  # the turn goes on, but never as if nothing had happened
+        what = hook_failures.note(_folder(event), f"{args[0]} hook", error)
+        if handler is prompt:
+            _emit(_context(hook_failures.CAPSULE_FAILED.format(account=what)))
     return 0
 
 

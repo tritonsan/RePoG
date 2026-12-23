@@ -51,3 +51,31 @@ jobs:
           name: RePoG-player-${{ matrix.os }}-py${{ matrix.python }}
           path: ${{ runner.temp }}/RePoG.zip
           if-no-files-found: error
+
+  plugins:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.10']
+        edition: [claude-plugin, antigravity-plugin]
+        include:
+          - os: ubuntu-latest
+            python: '3.13'
+            edition: claude-plugin
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install development checks
+        run: python -m pip install -r requirements-dev.txt
+      - name: Test the plugin
+        working-directory: ${{ matrix.edition }}
+        run: python -B -m pytest tests

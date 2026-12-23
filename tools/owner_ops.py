@@ -11,6 +11,8 @@ which owner holds it, or whether a change is plausible. It only refuses
 ambiguous or impossible addresses, so a mistyped heading fails loudly instead
 of writing in the wrong place. The same holds for the `## Now` budget: dated
 lines move to `## History` by their day number alone, never by what they say.
+What an edit was not asked to change stays as its author wrote it, remarks
+included.
 """
 
 from __future__ import annotations
@@ -19,10 +21,22 @@ import json
 import re
 from typing import Any
 
+import plain_yaml
+
 
 YAML_OPS = frozenset({"set", "list_add", "list_remove", "list_set"})
 MARKDOWN_OPS = frozenset(
-    {"append", "replace_section", "remove_section", "insert_section", "upsert_row", "set_cells", "delete_row", "replace"}
+    {
+        "append",
+        "replace_section",
+        "remove_section",
+        "insert_section",
+        "update_fields",
+        "upsert_row",
+        "set_cells",
+        "delete_row",
+        "replace",
+    }
 )
 MAX_OPS = 64
 MAX_OP_TEXT = 60_000
@@ -44,6 +58,9 @@ KEY_SEGMENT_RE = re.compile(r"\"([^\"\r\n]+)\"|'([^'\r\n]+)'|([\w-]+)")
 LINE_KEY_RE = re.compile(
     r"^ *(?P<raw>\"(?P<dq>[^\"\r\n]*)\"|'(?P<sq>[^'\r\n]*)'|(?P<bare>[^\s\"'#:][^:#\r\n]*?))[ \t]*:(?:[ \t]|$)"
 )
+
+# Unicode's own line ends, which `splitlines` cuts at and JSON leaves unescaped.
+LINE_END_RE = re.compile("[\x85\u2028\u2029]")
 
 # `## Now` budget: a note's present situation, not its diary. Dated entries
 # start with a day marker in any pack language or carry "(day N)".
@@ -190,29 +207,7 @@ def _key_parts(key_path: str) -> list[str]:
     )
 
 
-def _block_end(lines: list[str], index: int) -> int:
-    """Return the end of the value that belongs to the key on `lines[index]`.
-
-    The value spans following lines that are more indented, and block-sequence
-    items written at the key's own indentation. Comments at the key's level or
-    shallower belong to the parent, not to this value.
-    """
-
-    indent = _indent(lines[index])
-    end = index + 1
-    cursor = index + 1
-    while cursor < len(lines):
-        line = lines[cursor]
-        if not line.strip():
-            cursor += 1
-            continue
-        line_indent = _indent(line)
-        if line_indent > indent or (line_indent == indent and line.lstrip(" ").startswith("- ")):
-            cursor += 1
-            end = cursor
-            continue
-        break
-    return end
+_block_end = plain_yaml.value_end  # one rule for where a value ends, for the writer and every reader
 
 
 def _locate_key(lines: list[str], key_path: str) -> int:
@@ -240,11 +235,25 @@ def _locate_key(lines: list[str], key_path: str) -> int:
     return found
 
 
+def _after_key(line: str) -> str:
+    """What stands behind the key of a mapping line; the key itself may hold a colon."""
+
+    match = _line_key(line)
+    return (line[match.end() :] if match else line.split(":", 1)[1]).strip()
+
+
 def _inline_value(line: str) -> str:
-    value = line.split(":", 1)[1].strip()
-    if value.startswith(("\"", "'")):
-        return value
-    return value.split(" #", 1)[0].strip()
+    return plain_yaml.strip_comment(_after_key(line))
+
+
+def _remark(value: str) -> str:
+    """The comment behind a value; '' when there is none."""
+
+    return value[len(plain_yaml.strip_comment(value)) :].strip()
+
+
+def _quoted(text: str) -> str:
+    return LINE_END_RE.sub(lambda match: f"\\u{ord(match.group()):04x}", json.dumps(text, ensure_ascii=False))
 
 
 def _render_scalar(value: Any, label: str) -> str:
@@ -260,48 +269,35 @@ def _render_scalar(value: Any, label: str) -> str:
         # Enum-like tokens (scene modes, phases) stay bare, as the templates write them.
         if re.fullmatch(r"[a-z][a-z0-9_]*", value) and value not in YAML_RESERVED_WORDS:
             return value
-        return json.dumps(value, ensure_ascii=False)
+        return _quoted(value)
     raise OwnerOpError("input_invalid", f"{label} must be text, a number, true, false, or null")
 
 
 def _decode_item(raw: str) -> str:
-    raw = raw.strip()
-    if raw.startswith('"'):
-        try:
-            decoded = json.loads(raw)
-            if isinstance(decoded, str):
-                return decoded
-        except json.JSONDecodeError:
-            pass
-    if len(raw) >= 2 and raw[0] == raw[-1] == "'":
-        return raw[1:-1].replace("''", "'")
-    return raw
+    return plain_yaml.scalar(raw, item=True)
 
 
 def _read_list(lines: list[str], index: int, key_path: str) -> list[str]:
     inline = _inline_value(lines[index])
-    end = _block_end(lines, index)
     items: list[str] = []
-    for line in lines[index + 1 : end]:
+    for line in lines[index + 1 : _block_end(lines, index)]:
         if not _is_content(line):
             continue
-        stripped = line.strip()
-        if not stripped.startswith("- "):
+        item = plain_yaml.after_dash(line)
+        if item is None:
             raise OwnerOpError("candidate_invalid", f"'{key_path}' is a mapping, not a list")
-        items.append(_decode_item(stripped[2:]))
-    if inline:
-        if items:
-            raise OwnerOpError("candidate_invalid", f"'{key_path}' mixes an inline value with list items")
-        if inline == "[]":
-            return []
-        try:
-            decoded = json.loads(inline)
-        except json.JSONDecodeError as exc:
-            raise OwnerOpError("candidate_invalid", f"'{key_path}' is not a list") from exc
-        if not isinstance(decoded, list) or not all(isinstance(item, str) for item in decoded):
-            raise OwnerOpError("candidate_invalid", f"'{key_path}' is not a list of text items")
-        return decoded
-    return items
+        items.append(_decode_item(item))
+    if not inline or (items and inline.startswith("#")):  # over a list, even `#2 tonight` is a remark
+        return items
+    if items:
+        raise OwnerOpError("candidate_invalid", f"'{key_path}' mixes an inline value with list items")
+    try:
+        decoded = json.loads(inline)
+    except json.JSONDecodeError:
+        decoded = plain_yaml.inline_list(inline) if plain_yaml.only_texts(inline) else None
+    if not isinstance(decoded, list) or not all(isinstance(item, str) for item in decoded):
+        raise OwnerOpError("candidate_invalid", f"'{key_path}' is not a list of text items")
+    return decoded
 
 
 def _write_value(lines: list[str], index: int, rendered: list[str]) -> None:
@@ -319,7 +315,8 @@ def _set_key(lines: list[str], key_path: str, value: Any, label: str) -> None:
     inline = _inline_value(lines[index])
     nested = [line for line in lines[index + 1 : end] if _is_content(line)]
     block_scalar = inline.startswith(("|", ">"))
-    if inline.startswith("{") or (nested and not block_scalar and not all(line.strip().startswith("- ") for line in nested)):
+    mapping = nested and not block_scalar and any(plain_yaml.after_dash(line) is None for line in nested)
+    if inline.startswith("{") or mapping:
         raise OwnerOpError("candidate_invalid", f"'{key_path}' holds nested keys; set its children instead")
     if inline.startswith("[") or (nested and not block_scalar):
         if isinstance(value, list):
@@ -329,21 +326,50 @@ def _set_key(lines: list[str], key_path: str, value: Any, label: str) -> None:
         raise OwnerOpError("candidate_invalid", f"'{key_path}' is a list; use list_add, list_remove, or list_set")
     if isinstance(value, (list, dict)):
         raise OwnerOpError("input_invalid", f"{label} must be a scalar; use list_set for lists")
-    key = _key_token(lines[index])
+    head = f"{' ' * _indent(lines[index])}{_key_token(lines[index])}: {_render_scalar(value, label)}"
+    comments = [] if block_scalar else [line.rstrip() for line in lines[index + 1 : end] if line.lstrip().startswith("#")]
+    _write_value(lines, index, [f"{head}  {_remark(_after_key(lines[index]))}".rstrip(), *comments])
+
+
+def put_list(lines: list[str], index: int, items: list[str]) -> None:
+    """Make `items` the list of the key on `lines[index]`.
+
+    An item that stays keeps its line and the comments right above it. The comments above one that goes pass to the
+    next item with none of its own, so a heading over several items goes with the last of them.
+    """
+
     prefix = " " * _indent(lines[index])
-    _write_value(lines, index, [f"{prefix}{key}: {_render_scalar(value, label)}"])
+    dash = f"{prefix}  - "
+    needed = list(items)
+    kept: dict[str, list[list[str]]] = {}
+    above: list[str] = []  # the comments and blank lines since the last item
+    passed: list[str] = []  # comments an item that goes hands to the next one
+    for line in (line.rstrip("\r\n") for line in lines[index + 1 : _block_end(lines, index)]):
+        raw = plain_yaml.after_dash(line)
+        if raw is None:
+            above += [] if _is_content(line) else [line]
+            continue
+        dash = " " * _indent(line) + "- "
+        item = _decode_item(raw)
+        above = above if any(text.strip() for text in above) else passed + above
+        if item in needed:
+            needed.remove(item)
+            kept.setdefault(item, []).append([*above, line])
+            passed = []
+        else:
+            passed = [text for text in above if text.strip()]
+        above = []
+    value = _after_key(lines[index])
+    remark = value if value.startswith("#") else _remark(value)
+    if items:
+        remark = re.sub(r"^#(?=\d)", "# ", remark)  # straight behind the colon, `#2` would read as the value
+    head = f"{prefix}{_key_token(lines[index])}:{'' if items else ' []'}  {remark}".rstrip()
+    rows = [kept[item].pop(0) if kept.get(item) else [dash + _quoted(item)] for item in items]
+    _write_value(lines, index, [head, *(line for row in rows for line in row), *above])
 
 
 def _set_list(lines: list[str], key_path: str, items: list[str]) -> None:
-    index = _locate_key(lines, key_path)
-    key = _key_token(lines[index])
-    prefix = " " * _indent(lines[index])
-    if not items:
-        _write_value(lines, index, [f"{prefix}{key}: []"])
-        return
-    rendered = [f"{prefix}{key}:"]
-    rendered.extend(f"{prefix}  - {json.dumps(item, ensure_ascii=False)}" for item in items)
-    _write_value(lines, index, rendered)
+    put_list(lines, _locate_key(lines, key_path), items)
 
 
 def _items(value: Any, label: str) -> list[str]:
@@ -513,6 +539,42 @@ def _remove_section(lines: list[str], op: dict[str, Any], label: str) -> None:
     del lines[index:end]
 
 
+def _update_fields(lines: list[str], op: dict[str, Any], label: str, newline: str) -> None:
+    """Set `- Field: value` lines in one section, adding the fields it lacks at its end.
+
+    On an entity note the writer keeps each replaced live value in `## History`,
+    so a changed role, home, or routine is set in place, never stacked.
+    """
+
+    values = op.get("values")
+    if not isinstance(values, dict) or not values:
+        raise OwnerOpError("input_invalid", f"{label}.values must be a non-empty object of field -> one-line value")
+    wanted: dict[str, str] = {}
+    for field, value in values.items():
+        name = _text(field, f"{label}.values key", one_line=True).strip()
+        if not name or ":" in name:
+            raise OwnerOpError("input_invalid", f"{label}.values key '{name}' must be a field label without ':'")
+        wanted[name] = _text(value, f"{label}.values[{name}]", allow_empty=True, one_line=True).strip()
+    index, end, _ = _find_section(lines, op.get("heading"), op.get("under"), label)
+    hidden = _comment_mask(lines)
+    for row in range(index + 1, end):
+        if hidden[row]:
+            continue
+        for field in list(wanted):
+            match = re.match(rf"^(\s*[-*+]\s+){re.escape(field)}[ \t]*:", lines[row])
+            if match:
+                ending = lines[row][len(lines[row].rstrip("\r\n")) :] or newline
+                lines[row] = f"{match.group(1)}{field}: {wanted.pop(field)}".rstrip() + ending
+                break
+    if wanted:
+        insert_at = _last_content(lines, index + 1, end)
+        added = [f"- {field}: {value}".rstrip() + newline for field, value in wanted.items()]
+        if insert_at == index + 1:
+            added = [newline] + added
+        _ensure_line_break(lines, insert_at, newline)
+        lines[insert_at:insert_at] = added
+
+
 def _insert_section(lines: list[str], op: dict[str, Any], label: str, newline: str) -> None:
     level, title = _parse_heading_address(op.get("heading"), f"{label}.heading")
     if level is None:
@@ -677,6 +739,8 @@ def apply_markdown_ops(text: str, ops: list[dict[str, Any]], *, label: str) -> s
             _remove_section(lines, op, op_label)
         elif kind == "insert_section":
             _insert_section(lines, op, op_label, newline)
+        elif kind == "update_fields":
+            _update_fields(lines, op, op_label, newline)
         elif kind in {"upsert_row", "set_cells", "delete_row"}:
             _table_op(lines, op, op_label, newline)
         elif kind == "replace":

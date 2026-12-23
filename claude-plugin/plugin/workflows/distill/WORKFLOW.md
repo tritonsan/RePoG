@@ -204,7 +204,11 @@ Full distill is mandatory at the first applicable trigger:
   profile.
 
 A full distill runs before the reply, in the same turn and in the foreground,
-after the turn's commit.
+after the turn's commit. That commit's `distill_ahead` lists what the Distill
+Gate below would refuse, as `{path, rule, message}`: cards and rows behind the
+play, place conflicts, and open audit findings. Answer all of it in the first
+`commit-distill` call. A `continuity_audit_due` entry is not a refusal: it starts
+an audit (Continuity Audit below).
 
 For each pending event:
 
@@ -356,7 +360,8 @@ commit.
 ## Continuity Audit
 
 Every `runtime.continuity_audit_every` revisions (default 40; `0` turns it
-off) the capsule shows `[continuity] audit due`. Build the packet with
+off) the capsule shows `[continuity] audit due`, and a commit that asks for a
+full distill lists `continuity_audit_due`. Build the packet with
 `python tools/continuity.py packet campaign` and launch
 `repog:repog-continuity-auditor` in the background with it, the way the
 curator runs, and do not wait. Its findings are contradictions between records,

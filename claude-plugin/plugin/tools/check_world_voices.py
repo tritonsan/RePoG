@@ -55,7 +55,7 @@ def _finding(severity: str, rule: str, message: str, path: str | Path) -> dict[s
 def _load(path: Path, findings: list[dict]) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         findings.append(_finding("error", "world_voices_json_invalid", str(exc), path))
         return None
 

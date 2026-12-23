@@ -13,11 +13,11 @@ performance:
   latency_notice_policy: exceptional_only
   estimate_acknowledged: false
 
-# Runtime layer around each turn. Each switch is a locked preference the
-# Player changes through an OOC request. presentation_lint and scene_capsule
-# act only where a host hook runs them. A missing key uses the helper default,
-# which matches these values except boundary_curator (background), so an older
-# campaign needs no migration; inline curation works on every host.
+# Runtime layer around each turn. A missing key uses the default shown here,
+# so an older campaign needs no migration. Each switch is a locked preference
+# the Player changes through an OOC request. presentation_lint and
+# scene_capsule act only where a host hook runs them; inline curation works on
+# every host.
 runtime:
   persistence_order: commit_then_narrate
   presentation_lint: on

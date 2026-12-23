@@ -16,6 +16,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import plain_yaml
+
 
 POLICY_MIGRATIONS = {
     "scene_or_5_durable": "scene_checkpoint_or_5_durable",
@@ -61,7 +63,7 @@ def _atomic_write(path: Path, text: str) -> None:
 
 
 def _clean(value: str) -> str:
-    return value.strip().strip("'\"`")
+    return plain_yaml.bare(value)
 
 
 def _slug(value: str) -> str:
@@ -73,21 +75,17 @@ def _yaml_quote(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+_LINE_END = r"(?:\s*$|[ \t]+#.*$)"  # a remark may stand behind what the line says
+
+
 def _top(text: str, key: str, default: str = "") -> str:
     match = re.search(rf"(?m)^{re.escape(key)}:\s*(.*?)\s*$", text)
     return _clean(match.group(1)) if match else default
 
 
 def _mapping(text: str, parent: str) -> dict[str, str]:
-    match = re.search(rf"(?m)^{re.escape(parent)}:\s*$", text)
-    if not match:
-        return {}
-    start = match.end()
-    tail = text[start:]
-    end_match = re.search(r"(?m)^\S[^:]*:\s*", tail)
-    block = tail[: end_match.start()] if end_match else tail
     values: dict[str, str] = {}
-    for line in block.splitlines():
+    for line in plain_yaml.block(text, parent).splitlines():
         field = re.match(r"^\s{2}([A-Za-z_][A-Za-z0-9_-]*):\s*(.*?)\s*$", line)
         if field:
             values[field.group(1)] = _clean(field.group(2))
@@ -95,39 +93,13 @@ def _mapping(text: str, parent: str) -> dict[str, str]:
 
 
 def _numeric_player_stats(state_text: str) -> bool:
-    player_match = re.search(r"(?m)^player:\s*$", state_text)
-    if not player_match:
-        return False
-    tail = state_text[player_match.end() :]
-    end = re.search(r"(?m)^\S[^:]*:\s*", tail)
-    player = tail[: end.start()] if end else tail
-    stats_match = re.search(r"(?m)^\s{2}stats:\s*$", player)
-    if not stats_match:
-        return False
-    stats_tail = player[stats_match.end() :]
-    values = re.findall(r"(?m)^\s{4}[^:]+:\s*([1-5])\s*$", stats_tail)
-    return len(values) == 8
+    stats = plain_yaml.block(plain_yaml.block(state_text, "player"), "stats", 2)
+    values = [plain_yaml.scalar(line.partition(":")[2]) for line in stats.splitlines() if not line.lstrip().startswith("#")]
+    return sum(value in {"1", "2", "3", "4", "5"} for value in values) == 8
 
 
 def _narrative_anchors(profile_text: str) -> list[str]:
-    inline = re.search(r"(?m)^\s{4}anchors:\s*\[(.*?)\]\s*$", profile_text)
-    if inline:
-        return [
-            _clean(value)
-            for value in inline.group(1).split(",")
-            if _clean(value)
-        ]
-    block = re.search(r"(?m)^\s{4}anchors:\s*$", profile_text)
-    if not block:
-        return []
-    tail = profile_text[block.end() :]
-    end = re.search(r"(?m)^\s{0,4}\S", tail)
-    body = tail[: end.start()] if end else tail
-    return [
-        _clean(match.group(1))
-        for match in re.finditer(r"(?m)^\s{6}-\s*(.*?)\s*$", body)
-        if _clean(match.group(1))
-    ]
+    return [anchor for anchor in plain_yaml.list_of(profile_text, "anchors", 4) if anchor.strip()]
 
 
 def _migrate_profile(text: str, state_text: str) -> tuple[str, list[str]]:
@@ -135,7 +107,7 @@ def _migrate_profile(text: str, state_text: str) -> tuple[str, list[str]]:
     result = text
     schema = _top(result, "schema_version", "1")
     if schema == "1":
-        result = re.sub(r"(?m)^schema_version:\s*1\s*$", "schema_version: 2", result, count=1)
+        result = re.sub(rf"(?m)^schema_version:\s*1{_LINE_END}", "schema_version: 2", result, count=1)
         actions.append("upgrade play_profile schema 1 -> 2")
 
     for old, new in POLICY_MIGRATIONS.items():
@@ -164,12 +136,12 @@ def _migrate_profile(text: str, state_text: str) -> tuple[str, list[str]]:
         if module_line:
             result = result[: module_line.end()] + f"\n  resolution_grounding: {grounding}" + result[module_line.end() :]
         else:
-            mechanics = re.search(r"(?m)^mechanics:\s*$", result)
+            mechanics = re.search(rf"(?m)^mechanics:{_LINE_END}", result)
             if mechanics:
                 result = result[: mechanics.end()] + f"\n  resolution_grounding: {grounding}" + result[mechanics.end() :]
         actions.append(f"set resolution_grounding from existing state: {grounding}")
 
-    if not re.search(r"(?m)^\s{2}narrative_signature:\s*$", result):
+    if not re.search(rf"(?m)^\s{{2}}narrative_signature:{_LINE_END}", result):
         signature = (
             "\n  narrative_signature:\n"
             "    anchors: []\n"
@@ -194,7 +166,7 @@ def _migrate_profile(text: str, state_text: str) -> tuple[str, list[str]]:
             ("breather_exit_policy", "player_led_with_established_triggers"),
         ):
             if not re.search(rf"(?m)^\s{{2}}{field}:\s*", result):
-                signature = re.search(r"(?m)^\s{2}narrative_signature:\s*$", result)
+                signature = re.search(rf"(?m)^\s{{2}}narrative_signature:{_LINE_END}", result)
                 if signature:
                     result = result[: signature.start()] + f"  {field}: {default}\n" + result[signature.start() :]
                     actions.append(f"add narration.{field}")
@@ -208,14 +180,14 @@ def _migrate_state(text: str) -> tuple[str, list[str], list[str]]:
     result = text
     version = _top(result, "memory_version", "1")
     if version in {"1", "2"}:
-        if re.search(r"(?m)^memory_version:\s*\d+\s*$", result):
-            result = re.sub(r"(?m)^memory_version:\s*\d+\s*$", "memory_version: 3", result, count=1)
+        if re.search(rf"(?m)^memory_version:\s*\d+{_LINE_END}", result):
+            result = re.sub(rf"(?m)^memory_version:\s*\d+{_LINE_END}", "memory_version: 3", result, count=1)
         else:
             first_line = result.find("\n")
             result = result[: first_line + 1] + "memory_version: 3\n" + result[first_line + 1 :]
         actions.append(f"upgrade current_state memory {version} -> 3")
 
-    if not re.search(r"(?m)^scene_frame:\s*$", result):
+    if not re.search(rf"(?m)^scene_frame:{_LINE_END}", result):
         scene = _mapping(result, "current_scene")
         player = _mapping(result, "player")
         revision = _top(result, "continuity_revision", "0")
